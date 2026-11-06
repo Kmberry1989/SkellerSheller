@@ -115,6 +115,9 @@ td{padding:7px 6px;border-bottom:1px solid var(--line)}
 #stlDrop.drag{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 10%, var(--panel2))}
 #canvasWrap.drag{outline:2px solid var(--accent);outline-offset:-2px}
 .statusbar{height:30px;display:flex;align-items:center;gap:16px;padding:0 12px;background:var(--panel);border-top:1px solid var(--line);font-size:11px;color:var(--muted);font-family:"JetBrains Mono",monospace;overflow:hidden;white-space:nowrap}
+.jgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.jgrid button{padding:7px 2px;border:1px solid var(--line);background:var(--panel2);border-radius:7px;cursor:pointer;font-weight:600;font-size:11px;color:var(--ink)}
+.jgrid button:hover{border-color:var(--accent)}
 .kbd{font-family:"JetBrains Mono",monospace;background:var(--chip);border:1px solid var(--line);padding:1px 5px;border-radius:4px;font-size:11px}
 #fallback{position:absolute;inset:0;display:none;place-items:center;background:radial-gradient(600px 400px at 50% 38%,#232733 0%,#101216 65%)}
 #fallback.on{display:grid}
@@ -161,6 +164,7 @@ td{padding:7px 6px;border-bottom:1px solid var(--line)}
     <button class="active" data-mode="pose">Pose</button>
     <button data-mode="joint">Joints</button>
     <button data-mode="sculpt">Sculpt</button>
+    <button data-mode="mesh">Mesh</button>
     <button data-mode="print">Export</button>
   </nav>
   <div class="top-stats">
@@ -229,12 +233,12 @@ td{padding:7px 6px;border-bottom:1px solid var(--line)}
           <!-- joints -->
           <g fill="#ff5a1f" stroke="#fff" stroke-width="2">
             <circle class="jdot" data-j="neck" cx="150" cy="102" r="8"/><circle class="jdot" data-j="chest" cx="150" cy="196" r="8"/><circle class="jdot" data-j="waist" cx="150" cy="228" r="7"/>
-            <circle class="jdot" data-j="shL" cx="100" cy="126" r="8"/><circle class="jdot" data-j="shR" cx="200" cy="126" r="8"/>
-            <circle class="jdot" data-j="elL" cx="66" cy="188" r="7"/><circle class="jdot" data-j="elR" cx="234" cy="188" r="7"/>
-            <circle class="jdot" data-j="wrL" cx="60" cy="240" r="6"/><circle class="jdot" data-j="wrR" cx="240" cy="240" r="6"/>
-            <circle class="jdot" data-j="hipL" cx="130" cy="246" r="8"/><circle class="jdot" data-j="hipR" cx="170" cy="246" r="8"/>
-            <circle class="jdot" data-j="kneeL" cx="131" cy="310" r="7"/><circle class="jdot" data-j="kneeR" cx="169" cy="310" r="7"/>
-            <circle class="jdot" data-j="ankL" cx="131" cy="374" r="6"/><circle class="jdot" data-j="ankR" cx="169" cy="374" r="6"/>
+            <circle class="jdot" data-j="shR" cx="100" cy="126" r="8"/><circle class="jdot" data-j="shL" cx="200" cy="126" r="8"/>
+            <circle class="jdot" data-j="elR" cx="66" cy="188" r="7"/><circle class="jdot" data-j="elL" cx="234" cy="188" r="7"/>
+            <circle class="jdot" data-j="wrR" cx="60" cy="240" r="6"/><circle class="jdot" data-j="wrL" cx="240" cy="240" r="6"/>
+            <circle class="jdot" data-j="hipR" cx="130" cy="246" r="8"/><circle class="jdot" data-j="hipL" cx="170" cy="246" r="8"/>
+            <circle class="jdot" data-j="kneeR" cx="131" cy="310" r="7"/><circle class="jdot" data-j="kneeL" cx="169" cy="310" r="7"/>
+            <circle class="jdot" data-j="ankR" cx="131" cy="374" r="6"/><circle class="jdot" data-j="ankL" cx="169" cy="374" r="6"/>
           </g>
           <text x="150" y="412" text-anchor="middle" fill="#9aa1b0" font-size="11" font-family="monospace">2D PREVIEW</text>
         </svg>
@@ -265,6 +269,8 @@ td{padding:7px 6px;border-bottom:1px solid var(--line)}
       <button class="on" onclick="switchTab(this,'figure')">Figure</button>
       <button onclick="switchTab(this,'joints')">Joints</button>
       <button onclick="switchTab(this,'pose')">Pose</button>
+      <button onclick="switchTab(this,'sculpt')">Sculpt</button>
+      <button onclick="switchTab(this,'mesh')">Mesh</button>
       <button onclick="switchTab(this,'print')">Export</button>
     </div>
     <div class="panel-scroll">
@@ -335,6 +341,32 @@ td{padding:7px 6px;border-bottom:1px solid var(--line)}
         <div id="romList" style="display:flex;flex-direction:column;gap:6px;font-size:13px"></div>
       </section>
 
+      <!-- SCULPT -->
+      <section id="tab-sculpt" class="tabpage">
+        <p class="label">Target</p>
+        <div id="sculptTarget" style="font-size:13px;font-weight:600">—</div>
+        <p class="label">Brush</p>
+        <div class="type-grid" id="brushGrid"></div>
+        <div style="margin-top:14px;display:flex;flex-direction:column;gap:10px">
+          <div><div class="range-row"><span>Radius</span><span class="range-val" id="v-bradius">0.25</span></div><input type="range" id="r-bradius" min="5" max="60" value="25" oninput="brushParam('radius',this.value)"></div>
+          <div><div class="range-row"><span>Strength</span><span class="range-val" id="v-bstrength">50%</span></div><input type="range" id="r-bstrength" min="1" max="100" value="50" oninput="brushParam('strength',this.value)"></div>
+        </div>
+        <div style="display:flex;gap:16px;margin-top:14px;font-size:13px">
+          <label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="symToggle" checked onchange="brush.symmetry=this.checked" style="accent-color:var(--accent)"> Symmetry</label>
+          <label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="invToggle" onchange="brush.invert=this.checked" style="accent-color:var(--accent)"> Invert</label>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" style="flex:1" onclick="undoSculpt()">Undo</button><button class="btn" style="flex:1" onclick="redoSculpt()">Redo</button></div>
+      </section>
+
+      <!-- MESH -->
+      <section id="tab-mesh" class="tabpage">
+        <p class="label">Mesh</p>
+        <div id="meshStats" style="font-size:13px;font-weight:600">—</div>
+        <p class="label">Operations</p>
+        <div class="type-grid" id="meshOps"></div>
+        <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" style="flex:1" onclick="undoSculpt()">Undo</button><button class="btn" style="flex:1" onclick="redoSculpt()">Redo</button></div>
+      </section>
+
       <!-- PRINT -->
       <section id="tab-print" class="tabpage">
         <p class="label">Material &amp; printer</p>
@@ -370,6 +402,9 @@ td{padding:7px 6px;border-bottom:1px solid var(--line)}
           <label style="display:flex;gap:7px;align-items:center;font-size:13px;margin-top:10px;cursor:pointer"><input type="checkbox" id="stlBalls" checked style="accent-color:var(--accent)"> Include joint balls &amp; socket collars</label>
           <p id="stlMeta" style="font-size:12px;color:var(--muted);line-height:1.5;margin:8px 0 0"></p>
         </div>
+        <p class="label">Per-joint STL</p>
+        <button class="btn btn-primary" style="width:100%" onclick="downloadAllJoints()">Download all 16 joints — ZIP ↓</button>
+        <div class="jgrid" id="jointGrid" style="margin-top:8px"></div>
         <p class="label">Parts list</p>
         <div style="overflow:auto;border:1px solid var(--line);border-radius:9px"><table><thead><tr><th>Part</th><th>Joint</th><th>Size</th><th>Status</th></tr></thead><tbody id="partsBody"></tbody></table></div>
         <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
@@ -466,27 +501,27 @@ function buildFigure(){
   const mask=box(0.34,0.13,0.05,mats.accent); mask.position.set(0,0.24,0.17); headG.add(mask);
   // arms
   function arm(side){ // side -1 L, +1 R visually mirrored naming kept simple
-    const sh=group(side*0.38,0.48,0,chestG); addJointSphere(sh, side<0?'shL':'shR');
+    const sh=group(side*0.38,0.48,0,chestG); addJointSphere(sh, side<0?'shR':'shL');
     const up=cyl(0.09,0.085,0.42,mats.body); up.position.y=-0.21; sh.add(up);
-    const el=group(0,-0.44,0,sh); addJointSphere(el, side<0?'elL':'elR');
+    const el=group(0,-0.44,0,sh); addJointSphere(el, side<0?'elR':'elL');
     const fo=cyl(0.075,0.07,0.38,mats.skin); fo.position.y=-0.19; el.add(fo);
     const glove=sph(0.10,mats.accent); glove.position.y=-0.38; el.add(glove);
-    const wr=group(0,-0.40,0,el); addJointSphere(wr, side<0?'wrL':'wrR');
+    const wr=group(0,-0.40,0,el); addJointSphere(wr, side<0?'wrR':'wrL');
     const hand=box(0.13,0.16,0.06,mats.accent); hand.position.y=-0.10; wr.add(hand);
     sh.rotation.z=side*0.12; return {sh,el,wr};
   }
-  const aL=arm(-1), aR=arm(1); figure.shL=aL.sh; figure.elL=aL.el; figure.wrL=aL.wr; figure.shR=aR.sh; figure.elR=aR.el; figure.wrR=aR.wr;
+  const aL=arm(-1), aR=arm(1); figure.shR=aL.sh; figure.elR=aL.el; figure.wrR=aL.wr; figure.shL=aR.sh; figure.elL=aR.el; figure.wrL=aR.wr;
   // legs
   function leg(side){
-    const hip=group(side*0.16,-0.10,0,pelvisG); addJointSphere(hip, side<0?'hipL':'hipR');
+    const hip=group(side*0.16,-0.10,0,pelvisG); addJointSphere(hip, side<0?'hipR':'hipL');
     const th=cyl(0.11,0.095,0.48,mats.body); th.position.y=-0.24; hip.add(th);
-    const knee=group(0,-0.50,0,hip); addJointSphere(knee, side<0?'kneeL':'kneeR');
+    const knee=group(0,-0.50,0,hip); addJointSphere(knee, side<0?'kneeR':'kneeL');
     const shin=cyl(0.085,0.075,0.46,mats.dark); shin.position.y=-0.23; knee.add(shin);
-    const ank=group(0,-0.48,0,knee); addJointSphere(ank, side<0?'ankL':'ankR');
+    const ank=group(0,-0.48,0,knee); addJointSphere(ank, side<0?'ankR':'ankL');
     const foot=box(0.14,0.09,0.30,mats.accent); foot.position.set(0,-0.06,0.07); ank.add(foot);
     return {hip,knee,ank};
   }
-  const lL=leg(-1), lR=leg(1); figure.hipL=lL.hip; figure.kneeL=lL.knee; figure.ankL=lL.ank; figure.hipR=lR.hip; figure.kneeR=lR.knee; figure.ankR=lR.ank;
+  const lL=leg(-1), lR=leg(1); figure.hipR=lL.hip; figure.kneeR=lL.knee; figure.ankR=lL.ank; figure.hipL=lR.hip; figure.kneeL=lR.knee; figure.ankL=lR.ank;
   // store pose state
   figure.pose={}; Object.keys(figure).forEach(k=>{if(figure[k]&&figure[k].isGroup) figure.pose[k]={x:figure[k].rotation.x,y:figure[k].rotation.y,z:figure[k].rotation.z}});
 }
@@ -506,6 +541,7 @@ function initFallback(){
   document.querySelectorAll('#fallback .jdot').forEach(d=>{d.addEventListener('click',()=>{const j=joints.find(x=>x.id===d.dataset.j); if(j){selectJoint(j); switchTabByName('joints')}})});
 }
 function onPick(e){
+  if(typeof sculptActive!=='undefined'&&sculptActive)return;
   const rect=renderer.domElement.getBoundingClientRect(); const m=new THREE.Vector2(((e.clientX-rect.left)/rect.width)*2-1, -((e.clientY-rect.top)/rect.height)*2+1);
   const ray=new THREE.Raycaster(); ray.setFromCamera(m,camera);
   const hits=ray.intersectObjects(Object.values(jointMeshes));
@@ -569,32 +605,32 @@ function poseAxis(axis,val){const g=figure[poseMap[selectedJoint.id]]; if(!g)ret
 function setRot(id,x,y,z){const g=figure[id]; if(g) g.rotation.set(x*Math.PI/180,y*Math.PI/180,z*Math.PI/180)}
 function applyPose(name){
   // reset
-  ['neck','chest','waist','shL','shR','elL','elR','wrL','wrR','hipL','hipR','kneeL','kneeR','ankL','ankR'].forEach(k=>setRot(k,0,0,k==='shL'?-7:k==='shR'?7:0));
+  ['neck','chest','waist','shL','shR','elL','elR','wrL','wrR','hipL','hipR','kneeL','kneeR','ankL','ankR'].forEach(k=>setRot(k,0,0,k==='shL'?7:k==='shR'?-7:0));
   figure.root.position.y=0; figure.root.rotation.set(0,0,0);
-  if(name==='apose'){setRot('shL',0,0,-28); setRot('shR',0,0,28); setRot('elL',-8,0,0); setRot('elR',-8,0,0)}
-  if(name==='hero'){setRot('hipL',-95,0,-6); setRot('kneeL',90,0,0); setRot('hipR',18,0,6); setRot('kneeR',12,0,0); setRot('shL',-55,0,-25); setRot('shR',28,0,42); setRot('elR',-70,0,0); setRot('chest',12,0,0); setRot('neck',-14,18,0); figure.root.position.y=-0.32}
-  if(name==='walk'){setRot('hipL',-32,0,0); setRot('kneeL',18,0,0); setRot('hipR',28,0,0); setRot('kneeR',42,0,0); setRot('shL',26,0,-10); setRot('shR',-26,0,10); setRot('elL',-22,0,0); setRot('elR',-18,0,0)}
-  if(name==='sit'){setRot('hipL',-88,0,-4); setRot('hipR',-88,0,4); setRot('kneeL',88,0,0); setRot('kneeR',88,0,0); setRot('ankL',-6,0,0); setRot('ankR',-6,0,0); figure.root.position.y=-0.55}
-  if(name==='reach'){setRot('shR',-88,0,8); setRot('elR',-6,0,0); setRot('shL',10,0,-18); setRot('elL',-38,0,0); setRot('neck',0,-22,0); setRot('waist',0,-14,0)}
+  if(name==='apose'){setRot('shR',0,0,-28); setRot('shL',0,0,28); setRot('elL',-8,0,0); setRot('elR',-8,0,0)}
+  if(name==='hero'){setRot('hipR',-95,0,-6); setRot('kneeR',90,0,0); setRot('hipL',18,0,6); setRot('kneeL',12,0,0); setRot('shR',-55,0,-25); setRot('shL',28,0,42); setRot('elL',-70,0,0); setRot('chest',12,0,0); setRot('neck',-14,18,0); figure.root.position.y=-0.32}
+  if(name==='walk'){setRot('hipR',-32,0,0); setRot('kneeR',18,0,0); setRot('hipL',28,0,0); setRot('kneeL',42,0,0); setRot('shR',26,0,-10); setRot('shL',-26,0,10); setRot('elL',-22,0,0); setRot('elR',-18,0,0)}
+  if(name==='sit'){setRot('hipR',-88,0,-4); setRot('hipL',-88,0,4); setRot('kneeL',88,0,0); setRot('kneeR',88,0,0); setRot('ankL',-6,0,0); setRot('ankR',-6,0,0); figure.root.position.y=-0.55}
+  if(name==='reach'){setRot('shL',-88,0,8); setRot('elL',-6,0,0); setRot('shR',10,0,-18); setRot('elR',-38,0,0); setRot('neck',0,-22,0); setRot('waist',0,-14,0)}
   document.getElementById('hudTitle').textContent=(document.querySelector('.temp.on b')?.textContent||templates.find(t=>t.id===currentTemplate).name)+' — '+name.replace('tpose','T-Pose').replace('apose','A-Pose');
   syncPoseSliders();
 }
 function randomPose(){['shL','shR','elL','elR','hipL','hipR','kneeL','kneeR','neck','waist'].forEach(k=>setRot(k,(Math.random()*50-25)|0,(Math.random()*30-15)|0,(Math.random()*40-20)|0)); syncPoseSliders()}
 // figure / scale / props
 function applyTemplate(t){chooseFigure(); currentTemplate=t.id; propChange('head',t.head*100,true); propChange('shoulder',t.shoulder*100,true); propChange('bulk',t.bulk*100,true); if(t.id==='bulk'){joints.forEach(j=>j.ball=Math.min(10,j.ball*1.2))} document.getElementById('hudTitle').textContent=t.name+' — T-Pose'; selectJoint(selectedJoint)}
-function propChange(kind,val,quiet){const f=val/100; if(kind==='head'){figure.headMesh.scale.set(f,1.15*f,f); document.getElementById('v-head').textContent=f.toFixed(2)+'×'} if(kind==='shoulder'){figure.chestMesh.scale.x=f; figure.shL.position.x=-0.38*f; figure.shR.position.x=0.38*f; document.getElementById('v-shoulder').textContent=f.toFixed(2)+'×'} if(kind==='bulk'){partMeshes.forEach(m=>{if(m.geometry.type==='CylinderGeometry'||m.geometry.type==='BoxGeometry') m.scale.x=m.scale.z=f}); document.getElementById('v-bulk').textContent=f.toFixed(2)+'×'}}
-function setScale(mm){currentScale=+mm; const s=mm/150; figure.root.scale.setScalar(s*0.95); document.getElementById('hudHeight').textContent=(+mm).toFixed(1)+' mm'; document.getElementById('statHeight').textContent=mm; document.getElementById('scaleSel').value=String(mm); renderParts(); updatePrintScore(); if(typeof importedSTL!=='undefined'&&importedSTL){renderImportedMeta(); showImportedMesh()}}
+function propChange(kind,val,quiet){const f=val/100; if(kind==='head'){figure.headMesh.scale.set(f,1.15*f,f); document.getElementById('v-head').textContent=f.toFixed(2)+'×'} if(kind==='shoulder'){figure.chestMesh.scale.x=f; figure.shL.position.x=0.38*f; figure.shR.position.x=-0.38*f; document.getElementById('v-shoulder').textContent=f.toFixed(2)+'×'} if(kind==='bulk'){partMeshes.forEach(m=>{if(m.geometry.type==='CylinderGeometry'||m.geometry.type==='BoxGeometry') m.scale.x=m.scale.z=f}); document.getElementById('v-bulk').textContent=f.toFixed(2)+'×'}}
+function setScale(mm){const prevScale=currentScale; currentScale=+mm; const s=mm/150; figure.root.scale.setScalar(s*0.95); if(typeof sculptKind!=='undefined'&&sculptKind==='shell'&&sculptMesh&&prevScale!==currentScale){const r=currentScale/prevScale; sculptMesh.geometry.scale(r,r,r); sculptMesh.geometry.computeBoundingSphere(); weldCache=null; refreshSculptUI()} document.getElementById('hudHeight').textContent=(+mm).toFixed(1)+' mm'; document.getElementById('statHeight').textContent=mm; document.getElementById('scaleSel').value=String(mm); renderParts(); updatePrintScore(); if(typeof importedSTL!=='undefined'&&importedSTL){renderImportedMeta(); showImportedMesh()}}
 function quickScale(mm,btn){document.querySelectorAll('#scaleRow button').forEach(b=>b.classList.remove('on')); btn.classList.add('on'); setScale(mm)}
 function setExploded(v){document.getElementById('expVal').textContent=v+'%'; const f=v/100; const off={chest:0.25,neck:0.5,head:0.7}; // simple: lift chest/head, spread arms/legs via home positions
   figure.chest.position.y=figure.chest.userData.home.y+f*0.28; figure.neck.position.y=figure.neck.userData.home.y+f*0.22; figure.head.position.y=figure.head.userData.home.y+f*0.18;
-  figure.shL.position.x=figure.shL.userData.home.x-f*0.22; figure.shR.position.x=figure.shR.userData.home.x+f*0.22;
-  figure.hipL.position.x=figure.hipL.userData.home.x-f*0.12; figure.hipR.position.x=figure.hipR.userData.home.x+f*0.12;
+  figure.shL.position.x=figure.shL.userData.home.x+f*0.22; figure.shR.position.x=figure.shR.userData.home.x-f*0.22;
+  figure.hipL.position.x=figure.hipL.userData.home.x+f*0.12; figure.hipR.position.x=figure.hipR.userData.home.x-f*0.12;
 }
 // tools / views / tabs
 function setTool(btn,tool){document.querySelectorAll('.rail button').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); document.getElementById('statusMode').textContent=tool[0].toUpperCase()+tool.slice(1); if(tool==='joint') switchTabByName('joints'); if(tool==='pose') switchTabByName('pose'); if(tool==='paint'||tool==='split') switchTabByName('print'); if(tool==='select') switchTabByName('figure')}
-function switchTab(btn,name){document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('on')); btn.classList.add('on'); document.querySelectorAll('.tabpage').forEach(p=>p.classList.remove('on')); document.getElementById('tab-'+name).classList.add('on')}
-function switchTabByName(name){document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.textContent.toLowerCase().includes(name.slice(0,4)))); document.querySelectorAll('.tabpage').forEach(p=>p.classList.remove('on')); document.getElementById('tab-'+name).classList.add('on')}
-document.querySelectorAll('.top-nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.top-nav button').forEach(x=>x.classList.remove('active')); b.classList.add('active'); document.getElementById('statusMode').textContent=b.textContent; if(b.dataset.mode==='joint')switchTabByName('joints'); if(b.dataset.mode==='print')switchTabByName('print'); if(b.dataset.mode==='pose')switchTabByName('pose')});
+function switchTab(btn,name){document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('on')); btn.classList.add('on'); document.querySelectorAll('.tabpage').forEach(p=>p.classList.remove('on')); document.getElementById('tab-'+name).classList.add('on'); onTabShown(name)}
+function switchTabByName(name){document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.textContent.toLowerCase().includes(name.slice(0,4)))); document.querySelectorAll('.tabpage').forEach(p=>p.classList.remove('on')); document.getElementById('tab-'+name).classList.add('on'); onTabShown(name)}
+document.querySelectorAll('.top-nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.top-nav button').forEach(x=>x.classList.remove('active')); b.classList.add('active'); document.getElementById('statusMode').textContent=b.textContent; if(b.dataset.mode==='joint')switchTabByName('joints'); if(b.dataset.mode==='print')switchTabByName('print'); if(b.dataset.mode==='pose')switchTabByName('pose'); if(b.dataset.mode==='sculpt')switchTabByName('sculpt'); if(b.dataset.mode==='mesh')switchTabByName('mesh')});
 function setView(btn,view){document.querySelectorAll('.seg button').forEach(b=>b.classList.remove('on')); btn.classList.add('on'); if(!camera||!controls)return; if(view==='front')camera.position.set(0,1.5,5.4); if(view==='side')camera.position.set(5.4,1.5,0); if(view==='top')camera.position.set(0,6,0.01); if(view==='orbit')camera.position.set(3.2,2.2,5.2); controls.target.set(0,1.45,0)}
 function toggleJoints(on){Object.values(jointMeshes).forEach(m=>m.visible=on)}
 function toggleWireframe(){wire=!wire; Object.values(mats).forEach(m=>m.wireframe=wire)}
@@ -617,7 +653,8 @@ function boxT(t,cx,cy,cz,w,h,d){const x0=cx-w/2,x1=cx+w/2,y0=cy-h/2,y1=cy+h/2,z0
 function cylT(t,cx,cy,cz,r,h,seg=20,rt=null){const rb=r,ra=(rt===null?r:rt),y0=cy-h/2,y1=cy+h/2;for(let i=0;i<seg;i++){const a1=i/seg*Math.PI*2,a2=(i+1)/seg*Math.PI*2,c1=Math.cos(a1),s1=Math.sin(a1),c2=Math.cos(a2),s2=Math.sin(a2);pushTri(t,[cx+rb*c1,y0,cz+rb*s1],[cx+rb*c2,y0,cz+rb*s2],[cx+ra*c2,y1,cz+ra*s2]);pushTri(t,[cx+rb*c1,y0,cz+rb*s1],[cx+ra*c2,y1,cz+ra*s2],[cx+ra*c1,y1,cz+ra*s1]);pushTri(t,[cx,y0,cz],[cx+rb*c2,y0,cz+rb*s2],[cx+rb*c1,y0,cz+rb*s1]);pushTri(t,[cx,y1,cz],[cx+ra*c1,y1,cz+ra*s1],[cx+ra*c2,y1,cz+ra*s2])}}
 function tubeT(t,cx,cy,cz,rO,rI,h,seg=22){const y0=cy-h/2,y1=cy+h/2;for(let i=0;i<seg;i++){const a1=i/seg*Math.PI*2,a2=(i+1)/seg*Math.PI*2,c1=Math.cos(a1),s1=Math.sin(a1),c2=Math.cos(a2),s2=Math.sin(a2);pushTri(t,[cx+rO*c1,y0,cz+rO*s1],[cx+rO*c2,y0,cz+rO*s2],[cx+rO*c2,y1,cz+rO*s2]);pushTri(t,[cx+rO*c1,y0,cz+rO*s1],[cx+rO*c2,y1,cz+rO*s2],[cx+rO*c1,y1,cz+rO*s1]);pushTri(t,[cx+rI*c1,y0,cz+rI*s1],[cx+rI*c2,y1,cz+rI*s2],[cx+rI*c2,y0,cz+rI*s2]);pushTri(t,[cx+rI*c1,y0,cz+rI*s1],[cx+rI*c1,y1,cz+rI*s1],[cx+rI*c2,y1,cz+rI*s2]);pushTri(t,[cx+rO*c1,y1,cz+rO*s1],[cx+rO*c2,y1,cz+rO*s2],[cx+rI*c2,y1,cz+rI*s2]);pushTri(t,[cx+rO*c1,y1,cz+rO*s1],[cx+rI*c2,y1,cz+rI*s2],[cx+rI*c1,y1,cz+rI*s1]);pushTri(t,[cx+rO*c1,y0,cz+rO*s1],[cx+rI*c2,y0,cz+rI*s2],[cx+rO*c2,y0,cz+rO*s2]);pushTri(t,[cx+rO*c1,y0,cz+rO*s1],[cx+rI*c1,y0,cz+rI*s1],[cx+rI*c2,y0,cz+rI*s2])}}
 function boneT(t,a,b,r,seg=12){if(!a||!b)return;const ax=b[0]-a[0],ay=b[1]-a[1],az=b[2]-a[2],len=Math.hypot(ax,ay,az)||1,dx=ax/len,dy=ay/len,dz=az/len;let hx=0,hy=1,hz=0;if(Math.abs(dy)>0.9){hx=1;hy=0}let ux=dy*hz-dz*hy,uy=dz*hx-dx*hz,uz=dx*hy-dy*hx;const ul=Math.hypot(ux,uy,uz)||1;ux/=ul;uy/=ul;uz/=ul;const vx=dy*uz-dz*uy,vy=dz*ux-dx*uz,vz=dx*uy-dy*ux;for(let i=0;i<seg;i++){const a1=i/seg*Math.PI*2,a2=(i+1)/seg*Math.PI*2,c1=Math.cos(a1),s1=Math.sin(a1),c2=Math.cos(a2),s2=Math.sin(a2);const o1=[r*(c1*ux+s1*vx),r*(c1*uy+s1*vy),r*(c1*uz+s1*vz)],o2=[r*(c2*ux+s2*vx),r*(c2*uy+s2*vy),r*(c2*uz+s2*vz)];const A1=[a[0]+o1[0],a[1]+o1[1],a[2]+o1[2]],A2=[a[0]+o2[0],a[1]+o2[1],a[2]+o2[2]],B1=[b[0]+o1[0],b[1]+o1[1],b[2]+o1[2]],B2=[b[0]+o2[0],b[1]+o2[1],b[2]+o2[2]];pushTri(t,A1,A2,B2);pushTri(t,A1,B2,B1);pushTri(t,a,A2,A1);pushTri(t,b,B1,B2)}}
-function stlBlob(tris){const buf=new ArrayBuffer(84+tris.length*50),dv=new DataView(buf);dv.setUint32(80,tris.length,true);let o=84;tris.forEach(tr=>{const n=triN(tr[0],tr[1],tr[2]);[n,tr[0],tr[1],tr[2]].forEach(p=>{dv.setFloat32(o,p[0],true);dv.setFloat32(o+4,p[1],true);dv.setFloat32(o+8,p[2],true);o+=12});dv.setUint16(o,0,true);o+=2});return new Blob([buf],{type:'application/octet-stream'})}
+function stlBytes(tris){const buf=new ArrayBuffer(84+tris.length*50),dv=new DataView(buf);dv.setUint32(80,tris.length,true);let o=84;tris.forEach(tr=>{const n=triN(tr[0],tr[1],tr[2]);[n,tr[0],tr[1],tr[2]].forEach(p=>{dv.setFloat32(o,p[0],true);dv.setFloat32(o+4,p[1],true);dv.setFloat32(o+8,p[2],true);o+=12});dv.setUint16(o,0,true);o+=2});return new Uint8Array(buf)}
+function stlBlob(tris){return new Blob([stlBytes(tris)],{type:'application/octet-stream'})}
 function yUpToSTL(raw){let minY=1e9,cx=0,cz=0,n=0;raw.forEach(tr=>tr.forEach(v=>{if(v[1]<minY)minY=v[1]}));const seen={};raw.forEach(tr=>tr.forEach(v=>{const k=v[0].toFixed(3)+','+v[2].toFixed(3);if(!seen[k]){seen[k]=1;cx+=v[0];cz+=v[2];n++}}));cx/=n||1;cz/=n||1;return raw.map(tr=>tr.map(v=>[v[0]-cx,-(v[2]-cz),v[1]-minY]))}
 function assembledTris(){
   const withBalls=document.getElementById('stlBalls')?.checked!==false;
@@ -639,9 +676,9 @@ function fallbackFigureTris(withBalls){
   const t=[],f=currentScale/150,J=id=>joints.find(j=>j.id===id);
   const ball=(x,y,z,id)=>{if(withBalls)sphT(t,x,y,z,J(id).ball/2*f)};
   // legs, torso, arms, head in Y-up units (mm)
-  [-13,13].forEach(x=>{boxT(t,x,3*f,4*f,13*f,6*f,28*f);cylT(t,x,28*f,0,8*f,44*f);ball(x,52*f,0,x<0?'kneeL':'kneeR');cylT(t,x,76*f,0,10*f,46*f);ball(x,100*f,0,x<0?'hipL':'hipR')});
+  [-13,13].forEach(x=>{boxT(t,x,3*f,4*f,13*f,6*f,28*f);cylT(t,x,28*f,0,8*f,44*f);ball(x,52*f,0,x<0?'kneeR':'kneeL');cylT(t,x,76*f,0,10*f,46*f);ball(x,100*f,0,x<0?'hipR':'hipL')});
   boxT(t,0,108*f,0,50*f,26*f,30*f);boxT(t,0,134*f,0,48*f,26*f,28*f);ball(0,120*f,0,'waist');boxT(t,0,168*f,0,60*f,48*f,32*f);ball(0,148*f,0,'chest');
-  [-38,38].forEach(x=>{ball(x,182*f,0,x<0?'shL':'shR');cylT(t,x,160*f,0,8.5*f,40*f);ball(x,138*f,0,x<0?'elL':'elR');cylT(t,x,118*f,0,7*f,36*f);ball(x,98*f,0,x<0?'wrL':'wrR');boxT(t,x,88*f,0,12*f,15*f,6*f)});
+  [-38,38].forEach(x=>{ball(x,182*f,0,x<0?'shR':'shL');cylT(t,x,160*f,0,8.5*f,40*f);ball(x,138*f,0,x<0?'elR':'elL');cylT(t,x,118*f,0,7*f,36*f);ball(x,98*f,0,x<0?'wrR':'wrL');boxT(t,x,88*f,0,12*f,15*f,6*f)});
   ball(0,196*f,0,'neck');cylT(t,0,200*f,0,9*f,12*f);sphT(t,0,222*f,0,20*f,1.15);boxT(t,0,226*f,16*f,32*f,12*f,5*f);
   return yUpToSTL(t);
 }
@@ -672,11 +709,11 @@ function partsTris(){
   return out;
 }
 // ---------- Skeleton & shell STL (SkellerSheller: frame + surrounding figure) ----------
-function collectSceneRaw(){const raw=[];if(!(typeof THREE!=='undefined'&&scene&&figure.root&&figure.root.traverse))return raw;figure.root.updateMatrixWorld(true);const jset=new Set(Object.values(jointMeshes));const v=new THREE.Vector3();figure.root.traverse(o=>{if(!o.isMesh||jset.has(o))return;const g=o.geometry;if(!g||!g.attributes.position)return;const pos=g.attributes.position,idx=g.index;const get=i=>{v.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld);return[v.x,v.y,v.z]};if(idx){for(let i=0;i<idx.count;i+=3)raw.push([get(idx.getX(i)),get(idx.getX(i+1)),get(idx.getX(i+2))])}else{for(let i=0;i<pos.count;i+=3)raw.push([get(i),get(i+1),get(i+2)])}});return raw}
+function collectSceneRaw(){if(typeof sculptKind!=='undefined'&&sculptKind==='shell'&&sculptMesh&&sculptMesh.geometry)return trisFromGeometry(sculptMesh.geometry);const raw=[];if(!(typeof THREE!=='undefined'&&scene&&figure.root&&figure.root.traverse))return raw;figure.root.updateMatrixWorld(true);const jset=new Set(Object.values(jointMeshes));const v=new THREE.Vector3();figure.root.traverse(o=>{if(!o.isMesh||jset.has(o))return;const g=o.geometry;if(!g||!g.attributes.position)return;const pos=g.attributes.position,idx=g.index;const get=i=>{v.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld);return[v.x,v.y,v.z]};if(idx){for(let i=0;i<idx.count;i+=3)raw.push([get(idx.getX(i)),get(idx.getX(i+1)),get(idx.getX(i+2))])}else{for(let i=0;i<pos.count;i+=3)raw.push([get(i),get(i+1),get(i+2)])}});return raw}
 function sceneTransform(rawAll){let minY=1e9,maxY=-1e9,mnx=1e9,mxx=-1e9,mnz=1e9,mxz=-1e9;rawAll.forEach(tr=>tr.forEach(p=>{minY=Math.min(minY,p[1]);maxY=Math.max(maxY,p[1]);mnx=Math.min(mnx,p[0]);mxx=Math.max(mxx,p[0]);mnz=Math.min(mnz,p[2]);mxz=Math.max(mxz,p[2])}));const h=(maxY-minY)||1;return{minY,cx:(mnx+mxx)/2,cz:(mnz+mxz)/2,s:currentScale/h}}
 function applySceneTransform(raw,tf){return raw.map(tr=>tr.map(p=>[(p[0]-tf.cx)*tf.s,-(p[2]-tf.cz)*tf.s,(p[1]-tf.minY)*tf.s]))}
-function skeletonFallbackTris(){const t=[],g=currentScale/245,J=id=>joints.find(j=>j.id===id);const P={pelvis:[0,110*g,0],waist:[0,124*g,0],chest:[0,156*g,0],neck:[0,196*g,0],shL:[-38*g,182*g,0],shR:[38*g,182*g,0],elL:[-38*g,138*g,0],elR:[38*g,138*g,0],wrL:[-38*g,98*g,0],wrR:[38*g,98*g,0],hipL:[-13*g,100*g,0],hipR:[13*g,100*g,0],kneeL:[-13*g,52*g,0],kneeR:[13*g,52*g,0],ankL:[-13*g,10*g,0],ankR:[13*g,10*g,0]};const bone=(a,b,r)=>boneT(t,a,b,r);bone(P.pelvis,P.waist,2.6);bone(P.waist,P.chest,2.6);bone(P.chest,P.neck,2.2);bone(P.shL,P.shR,2.4);bone(P.hipL,P.hipR,2.4);bone(P.chest,P.shL,2.2);bone(P.chest,P.shR,2.2);bone(P.pelvis,P.hipL,2.2);bone(P.pelvis,P.hipR,2.2);bone(P.shL,P.elL,2.4);bone(P.elL,P.wrL,2.0);bone(P.shR,P.elR,2.4);bone(P.elR,P.wrR,2.0);bone(P.wrL,[-38*g,84*g,0],1.6);bone(P.wrR,[38*g,84*g,0],1.6);bone(P.hipL,P.kneeL,2.8);bone(P.kneeL,P.ankL,2.4);bone(P.hipR,P.kneeR,2.8);bone(P.kneeR,P.ankR,2.4);bone(P.ankL,[-13*g,4*g,16*g],1.6);bone(P.ankR,[13*g,4*g,16*g],1.6);[['neck','neck'],['chest','chest'],['waist','waist'],['shL','shL'],['shR','shR'],['elL','elL'],['elR','elR'],['wrL','wrL'],['wrR','wrR'],['hipL','hipL'],['hipR','hipR'],['kneeL','kneeL'],['kneeR','kneeR'],['ankL','ankL'],['ankR','ankR']].forEach(([k,id])=>{const p=P[k];sphT(t,p[0],p[1],p[2],J(id).ball/2)});sphT(t,0,222*g,0,13*g,1.15);sphT(t,0,110*g,0,9*g,0.8);return yUpToSTL(t)}
-function shellFallbackTris(){const t=[],g=currentScale/245,J=id=>joints.find(j=>j.id===id);[-13,13].forEach(x=>{boxT(t,x*g,3*g,4*g,13*g,6*g,28*g);cylT(t,x*g,28*g,0,8*g,44*g);cylT(t,x*g,76*g,0,10*g,46*g)});boxT(t,0,108*g,0,50*g,26*g,30*g);boxT(t,0,134*g,0,48*g,26*g,28*g);boxT(t,0,168*g,0,60*g,48*g,32*g);[-38,38].forEach(x=>{cylT(t,x*g,160*g,0,8.5*g,40*g);cylT(t,x*g,118*g,0,7*g,36*g);boxT(t,x*g,88*g,0,12*g,15*g,6*g)});cylT(t,0,200*g,0,9*g,12*g);sphT(t,0,222*g,0,20*g,1.15);boxT(t,0,226*g,16*g,32*g,12*g,5*g);const collar=(x,y,z,id)=>{const j=J(id),rI=j.ball/2+j.clear;tubeT(t,x,y,z,rI+Math.max(1.2,1.3*g),rI,Math.max(5,j.ball*0.9))};collar(0,196*g,0,'neck');collar(0,148*g,0,'chest');collar(0,120*g,0,'waist');collar(-38*g,182*g,0,'shL');collar(38*g,182*g,0,'shR');collar(-38*g,138*g,0,'elL');collar(38*g,138*g,0,'elR');collar(-38*g,98*g,0,'wrL');collar(38*g,98*g,0,'wrR');collar(-13*g,100*g,0,'hipL');collar(13*g,100*g,0,'hipR');collar(-13*g,52*g,0,'kneeL');collar(13*g,52*g,0,'kneeR');collar(-13*g,10*g,0,'ankL');collar(13*g,10*g,0,'ankR');return yUpToSTL(t)}
+function skeletonFallbackTris(){const t=[],g=currentScale/245,J=id=>joints.find(j=>j.id===id);const P={pelvis:[0,110*g,0],waist:[0,124*g,0],chest:[0,156*g,0],neck:[0,196*g,0],shL:[38*g,182*g,0],shR:[-38*g,182*g,0],elL:[38*g,138*g,0],elR:[-38*g,138*g,0],wrL:[38*g,98*g,0],wrR:[-38*g,98*g,0],hipL:[13*g,100*g,0],hipR:[-13*g,100*g,0],kneeL:[13*g,52*g,0],kneeR:[-13*g,52*g,0],ankL:[13*g,10*g,0],ankR:[-13*g,10*g,0]};const bone=(a,b,r)=>boneT(t,a,b,r);bone(P.pelvis,P.waist,2.6);bone(P.waist,P.chest,2.6);bone(P.chest,P.neck,2.2);bone(P.shL,P.shR,2.4);bone(P.hipL,P.hipR,2.4);bone(P.chest,P.shL,2.2);bone(P.chest,P.shR,2.2);bone(P.pelvis,P.hipL,2.2);bone(P.pelvis,P.hipR,2.2);bone(P.shL,P.elL,2.4);bone(P.elL,P.wrL,2.0);bone(P.shR,P.elR,2.4);bone(P.elR,P.wrR,2.0);bone(P.wrL,[38*g,84*g,0],1.6);bone(P.wrR,[-38*g,84*g,0],1.6);bone(P.hipL,P.kneeL,2.8);bone(P.kneeL,P.ankL,2.4);bone(P.hipR,P.kneeR,2.8);bone(P.kneeR,P.ankR,2.4);bone(P.ankL,[13*g,4*g,16*g],1.6);bone(P.ankR,[-13*g,4*g,16*g],1.6);[['neck','neck'],['chest','chest'],['waist','waist'],['shL','shL'],['shR','shR'],['elL','elL'],['elR','elR'],['wrL','wrL'],['wrR','wrR'],['hipL','hipL'],['hipR','hipR'],['kneeL','kneeL'],['kneeR','kneeR'],['ankL','ankL'],['ankR','ankR']].forEach(([k,id])=>{const p=P[k];sphT(t,p[0],p[1],p[2],J(id).ball/2)});sphT(t,0,222*g,0,13*g,1.15);sphT(t,0,110*g,0,9*g,0.8);return yUpToSTL(t)}
+function shellFallbackTris(){const t=[],g=currentScale/245,J=id=>joints.find(j=>j.id===id);[-13,13].forEach(x=>{boxT(t,x*g,3*g,4*g,13*g,6*g,28*g);cylT(t,x*g,28*g,0,8*g,44*g);cylT(t,x*g,76*g,0,10*g,46*g)});boxT(t,0,108*g,0,50*g,26*g,30*g);boxT(t,0,134*g,0,48*g,26*g,28*g);boxT(t,0,168*g,0,60*g,48*g,32*g);[-38,38].forEach(x=>{cylT(t,x*g,160*g,0,8.5*g,40*g);cylT(t,x*g,118*g,0,7*g,36*g);boxT(t,x*g,88*g,0,12*g,15*g,6*g)});cylT(t,0,200*g,0,9*g,12*g);sphT(t,0,222*g,0,20*g,1.15);boxT(t,0,226*g,16*g,32*g,12*g,5*g);const collar=(x,y,z,id)=>{const j=J(id),rI=j.ball/2+j.clear;tubeT(t,x,y,z,rI+Math.max(1.2,1.3*g),rI,Math.max(5,j.ball*0.9))};collar(0,196*g,0,'neck');collar(0,148*g,0,'chest');collar(0,120*g,0,'waist');collar(38*g,182*g,0,'shL');collar(-38*g,182*g,0,'shR');collar(38*g,138*g,0,'elL');collar(-38*g,138*g,0,'elR');collar(38*g,98*g,0,'wrL');collar(-38*g,98*g,0,'wrR');collar(13*g,100*g,0,'hipL');collar(-13*g,100*g,0,'hipR');collar(13*g,52*g,0,'kneeL');collar(-13*g,52*g,0,'kneeR');collar(13*g,10*g,0,'ankL');collar(-13*g,10*g,0,'ankR');return yUpToSTL(t)}
 function skeletonTris(){const rawAll=collectSceneRaw();if(!rawAll.length)return skeletonFallbackTris();const tf=sceneTransform(rawAll),raw=[],jp={};Object.entries(jointMeshes).forEach(([id,m])=>{const p=new THREE.Vector3();m.getWorldPosition(p);jp[id]=[p.x,p.y,p.z]});const J=id=>joints.find(j=>j.id===id);const bone=(a,b,rMm)=>{if(a&&b)boneT(raw,a,b,rMm/tf.s,12)};const mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2];const pelvisC=(jp.hipL&&jp.hipR)?mid(jp.hipL,jp.hipR):jp.waist;bone(pelvisC,jp.waist,2.6);bone(jp.waist,jp.chest,2.6);bone(jp.chest,jp.neck,2.2);bone(jp.shL,jp.shR,2.4);bone(jp.hipL,jp.hipR,2.4);bone(jp.chest,jp.shL,2.2);bone(jp.chest,jp.shR,2.2);bone(pelvisC,jp.hipL,2.2);bone(pelvisC,jp.hipR,2.2);bone(jp.shL,jp.elL,2.4);bone(jp.elL,jp.wrL,2.0);bone(jp.shR,jp.elR,2.4);bone(jp.elR,jp.wrR,2.0);bone(jp.hipL,jp.kneeL,2.8);bone(jp.kneeL,jp.ankL,2.4);bone(jp.hipR,jp.kneeR,2.8);bone(jp.kneeR,jp.ankR,2.4);joints.forEach(j=>{const p=jp[j.id];if(p)sphT(raw,p[0],p[1],p[2],(j.ball/2)/tf.s,1,18,12)});if(figure.headMesh&&figure.headMesh.getWorldPosition){const p=new THREE.Vector3();figure.headMesh.getWorldPosition(p);sphT(raw,p.x,p.y,p.z,0.13,1.15,18,12);if(jp.neck)bone(jp.neck,[p.x,p.y,p.z],2.0)}if(pelvisC)sphT(raw,pelvisC[0],pelvisC[1],pelvisC[2],0.09,0.8,16,12);return applySceneTransform(raw,tf)}
 function shellTris(){const raw=collectSceneRaw();if(!raw.length)return shellFallbackTris();const tf=sceneTransform(raw);joints.forEach(j=>{const m=jointMeshes[j.id];if(!m)return;const p=new THREE.Vector3();m.getWorldPosition(p);const rI=(j.ball/2+j.clear)/tf.s,rO=rI+Math.max(1.2,1.3*currentScale/150)/tf.s,h=Math.max(5,j.ball*0.9)/tf.s;tubeT(raw,p.x,p.y,p.z,rO,rI,h,22)});return applySceneTransform(raw,tf)}
 // ---------- Blank start state ----------
@@ -688,9 +725,9 @@ function chooseFigure(){figureChosen=true; if(figure.root) figure.root.visible=t
 let importedSTL=null,importedMesh=null,importOverlay=false;
 function parseSTLBuffer(buf){const dv=new DataView(buf);let tris=[],format='ascii',binCount=0,isBinary=false;if(buf.byteLength>=84){binCount=dv.getUint32(80,true);if(binCount>0&&84+binCount*50===buf.byteLength)isBinary=true}if(isBinary){format='binary';for(let i=0;i<binCount;i++){const o=84+i*50+12,vs=[];for(let k=0;k<3;k++)vs.push([dv.getFloat32(o+k*12,true),dv.getFloat32(o+k*12+4,true),dv.getFloat32(o+k*12+8,true)]);if(vs.every(v=>v.every(Number.isFinite)))tris.push(vs)}}else{const text=new TextDecoder().decode(buf);if(!/facet/i.test(text))throw new Error('no facets found — not an STL?');const verts=[],re=/vertex\s+([^\s]+)\s+([^\s]+)\s+([^\s]+)/g;let m;while((m=re.exec(text))!==null){const v=[parseFloat(m[1]),parseFloat(m[2]),parseFloat(m[3])];if(v.every(Number.isFinite))verts.push(v)}for(let i=0;i+2<verts.length;i+=3)tris.push([verts[i],verts[i+1],verts[i+2]])}if(!tris.length)throw new Error('no triangles found');const mn=[1e30,1e30,1e30],mx=[-1e30,-1e30,-1e30];tris.forEach(tr=>tr.forEach(v=>{for(let a=0;a<3;a++){mn[a]=Math.min(mn[a],v[a]);mx[a]=Math.max(mx[a],v[a])}}));const dims={w:mx[0]-mn[0],d:mx[1]-mn[1],h:mx[2]-mn[2]};if(!(dims.h>0)){dims.h=dims.d}return{name:'model.stl',format,tris,min:mn,max:mx,dims}}
 function renderImportedMeta(){const el=document.getElementById('importMeta'),act=document.getElementById('importActions');if(!importedSTL){if(el)el.textContent='No STL imported.';if(act)act.style.display='none';return}const d=importedSTL.dims,sc=currentScale/(d.h||1);if(el)el.innerHTML=`<b style="color:var(--ink)">${importedSTL.name}</b> — ${importedSTL.format} STL · ${importedSTL.tris.length.toLocaleString()} triangles<br>${d.w.toFixed(1)} × ${d.d.toFixed(1)} × ${d.h.toFixed(1)} mm → ${currentScale} mm tall`;if(act)act.style.display='flex';window.__importedSTLInfo={name:importedSTL.name,format:importedSTL.format,triangles:importedSTL.tris.length,dims:{...d},scaledHeight:currentScale,scale:sc}}
-function showImportedMesh(){if(!importedSTL)return;if(typeof THREE==='undefined'||!scene||!figure.root||!figure.root.traverse)return;try{const box=new THREE.Box3().setFromObject(figure.root),size=new THREE.Vector3();box.getSize(size);const sceneH=size.y||2.9,sceneW=size.x||1,k=sceneH/(importedSTL.dims.h||1),cx=(importedSTL.min[0]+importedSTL.max[0])/2,cy=(importedSTL.min[1]+importedSTL.max[1])/2,minZ=importedSTL.min[2];const pos=new Float32Array(importedSTL.tris.length*9);importedSTL.tris.forEach((tr,i)=>{tr.forEach((v,k2)=>{const o=i*9+k2*3;pos[o]=(v[0]-cx)*k;pos[o+1]=(v[2]-minZ)*k;pos[o+2]=-(v[1]-cy)*k})});if(importedMesh){scene.remove(importedMesh);importedMesh.geometry.dispose()}const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.computeVertexNormals();importedMesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0x22c5a0,roughness:0.55,metalness:0.05,flatShading:true,side:THREE.DoubleSide}));const impW=importedSTL.dims.w*k;importedMesh.position.y=box.min.y;importedMesh.position.x=(importOverlay||!figureChosen)?0:(sceneW/2+impW/2+0.35);scene.add(importedMesh)}catch(e){/* viewport unavailable (2D fallback) — import data + re-export still work */}}
-function handleSTLFile(file){if(!file)return;const done=buf=>{try{const parsed=parseSTLBuffer(buf);parsed.name=file.name||'model.stl';importedSTL=parsed;renderImportedMeta();showImportedMesh();dismissStart();switchTabByName('print')}catch(err){const el=document.getElementById('importMeta');if(el)el.textContent='Could not parse that STL: '+(err&&err.message?err.message:err)}};if(file.arrayBuffer){file.arrayBuffer().then(done).catch(()=>{const r=new FileReader();r.onload=()=>done(r.result);r.readAsArrayBuffer(file)})}else{const r=new FileReader();r.onload=()=>done(r.result);r.readAsArrayBuffer(file)}}
-function clearImported(){importedSTL=null;window.__importedSTLInfo=null;if(importedMesh&&typeof THREE!=='undefined'&&scene){scene.remove(importedMesh);importedMesh.geometry.dispose();importedMesh=null}const fi=document.getElementById('stlFile');if(fi)fi.value='';renderImportedMeta();if(!figureChosen)showStart()}
+function showImportedMesh(){if(!importedSTL)return;if(typeof THREE==='undefined'||!scene||!figure.root||!figure.root.traverse)return;try{const box=new THREE.Box3().setFromObject(figure.root),size=new THREE.Vector3();box.getSize(size);const sceneH=size.y||2.9,sceneW=size.x||1,k=sceneH/(importedSTL.dims.h||1),cx=(importedSTL.min[0]+importedSTL.max[0])/2,cy=(importedSTL.min[1]+importedSTL.max[1])/2,minZ=importedSTL.min[2];importedSTL.view={k:k,cx:cx,cy:cy,minZ:minZ};const pos=new Float32Array(importedSTL.tris.length*9);importedSTL.tris.forEach((tr,i)=>{tr.forEach((v,k2)=>{const o=i*9+k2*3;pos[o]=(v[0]-cx)*k;pos[o+1]=(v[2]-minZ)*k;pos[o+2]=-(v[1]-cy)*k})});if(importedMesh){scene.remove(importedMesh);importedMesh.geometry.dispose()}const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.computeVertexNormals();importedMesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0x22c5a0,roughness:0.55,metalness:0.05,flatShading:true,side:THREE.DoubleSide}));if(typeof sculptKind!=='undefined'&&sculptKind==='import'){sculptMesh=importedMesh;weldCache=null;refreshSculptUI()}const impW=importedSTL.dims.w*k;importedMesh.position.y=box.min.y;importedMesh.position.x=(importOverlay||!figureChosen)?0:(sceneW/2+impW/2+0.35);scene.add(importedMesh)}catch(e){/* viewport unavailable (2D fallback) — import data + re-export still work */}}
+function handleSTLFile(file){if(!file)return;const done=buf=>{try{if(typeof sculptKind!=='undefined'&&sculptKind==='import'){sculptMesh=null;sculptKind=null;undoStack=[];redoStack=[];weldCache=null}const parsed=parseSTLBuffer(buf);parsed.name=file.name||'model.stl';importedSTL=parsed;renderImportedMeta();showImportedMesh();dismissStart();switchTabByName('print')}catch(err){const el=document.getElementById('importMeta');if(el)el.textContent='Could not parse that STL: '+(err&&err.message?err.message:err)}};if(file.arrayBuffer){file.arrayBuffer().then(done).catch(()=>{const r=new FileReader();r.onload=()=>done(r.result);r.readAsArrayBuffer(file)})}else{const r=new FileReader();r.onload=()=>done(r.result);r.readAsArrayBuffer(file)}}
+function clearImported(){importedSTL=null;window.__importedSTLInfo=null;if(typeof sculptKind!=='undefined'&&sculptKind==='import'){sculptMesh=null;sculptKind=null;undoStack=[];redoStack=[];weldCache=null}if(importedMesh&&typeof THREE!=='undefined'&&scene){scene.remove(importedMesh);importedMesh.geometry.dispose();importedMesh=null}const fi=document.getElementById('stlFile');if(fi)fi.value='';renderImportedMeta();if(!figureChosen)showStart()}
 function toggleImportOverlay(){importOverlay=!importOverlay;const b=document.getElementById('importOverlayBtn');if(b)b.textContent=importOverlay?'Show side-by-side':'Overlay on figure';showImportedMesh()}
 function importedTris(){if(!importedSTL)return[];const sc=currentScale/(importedSTL.dims.h||1),cx=(importedSTL.min[0]+importedSTL.max[0])/2,cy=(importedSTL.min[1]+importedSTL.max[1])/2,minZ=importedSTL.min[2];return importedSTL.tris.map(tr=>tr.map(v=>[(v[0]-cx)*sc,(v[1]-cy)*sc,(v[2]-minZ)*sc]))}
 function downloadSTL(kind){
@@ -708,6 +745,247 @@ function downloadSTL(kind){
 }
 // ---------- Drag & drop STL import ----------
 (function(){const dz=document.getElementById('stlDrop'),cw=document.getElementById('canvasWrap');const bind=(el,cls)=>{if(!el)return;['dragenter','dragover'].forEach(ev=>el.addEventListener(ev,e=>{e.preventDefault();e.stopPropagation();el.classList.add(cls)}));['dragleave','drop'].forEach(ev=>el.addEventListener(ev,e=>{e.preventDefault();e.stopPropagation();el.classList.remove(cls)}));el.addEventListener('drop',e=>{const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(f)handleSTLFile(f)})};bind(dz,'drag');bind(cw,'drag');window.addEventListener('dragover',e=>e.preventDefault());window.addEventListener('drop',e=>e.preventDefault())})();
+// ---------- Sculpt + mesh editing ----------
+let sculptMesh=null,sculptKind=null,sculptActive=false,weldCache=null,brushCursor=null,stroking=false,grabInfo=null;
+let brush={type:'draw',radius:0.25,strength:0.5,symmetry:true,invert:false};
+let undoStack=[],redoStack=[];
+function trisFromGeometry(geo){const p=geo.attributes.position.array,out=[];for(let i=0;i+8<p.length;i+=9)out.push([[p[i],p[i+1],p[i+2]],[p[i+3],p[i+4],p[i+5]],[p[i+6],p[i+7],p[i+8]]]);return out}
+function onTabShown(name){if(name==='sculpt')enterSculpt();else if(name==='mesh')enterMesh();else exitSculpt()}
+function enterSculpt(){sculptActive=true;if(ensureSculptTarget()){dismissStart();refreshSculptUI()}}
+function enterMesh(){exitSculpt();if(ensureSculptTarget()){dismissStart();refreshSculptUI()}}
+function exitSculpt(){sculptActive=false;stroking=false;grabInfo=null;if(brushCursor)brushCursor.visible=false;if(typeof controls!=='undefined'&&controls)controls.enabled=true}
+function ensureSculptTarget(){
+  if(sculptMesh)return true;
+  if(typeof THREE==='undefined'||!scene)return false;
+  if(importedSTL&&importedMesh){sculptMesh=importedMesh;sculptKind='import'}
+  else{
+    const raw=collectSceneRaw();if(!raw.length)return false;
+    const pos=new Float32Array(raw.length*9);raw.forEach((tr,i)=>tr.forEach((v,k)=>{const o=i*9+k*3;pos[o]=v[0];pos[o+1]=v[1];pos[o+2]=v[2]}));
+    const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.computeVertexNormals();geo.computeBoundingSphere();
+    sculptMesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0xb9c2d0,roughness:0.6,metalness:0.05,side:THREE.DoubleSide}));scene.add(sculptMesh);sculptKind='shell';
+  }
+  weldCache=null;refreshSculptUI();return true;
+}
+function refreshSculptUI(){if(!sculptMesh)return;const n=sculptMesh.geometry.attributes.position.count,tris=Math.round(n/3);const el=document.getElementById('sculptTarget');if(el)el.textContent=(sculptKind==='import'?'Imported model':'Figure shell')+' · '+tris.toLocaleString()+' tris';const ms=document.getElementById('meshStats');if(ms)ms.textContent=tris.toLocaleString()+' tris · '+n.toLocaleString()+' verts';const pc=document.getElementById('polyCount');if(pc)pc.textContent=tris.toLocaleString()}
+function finalizeGeom(){if(!sculptMesh)return;const g=sculptMesh.geometry;g.computeVertexNormals();g.computeBoundingSphere();weldCache=null;if(sculptKind==='import')syncImport();refreshSculptUI()}
+function syncImport(){if(sculptKind!=='import'||!importedSTL||!importedSTL.view||!sculptMesh)return;const v=importedSTL.view,P=sculptMesh.geometry.attributes.position.array,tris=[];for(let i=0;i+8<P.length;i+=9){const tr=[];for(let k=0;k<3;k++){const lx=P[i+k*3],ly=P[i+k*3+1],lz=P[i+k*3+2];tr.push([lx/v.k+v.cx,-lz/v.k+v.cy,ly/v.k+v.minZ])}tris.push(tr)}importedSTL.tris=tris}
+function pushUndo(){if(!sculptMesh)return;undoStack.push(sculptMesh.geometry.attributes.position.array.slice());if(undoStack.length>25)undoStack.shift();redoStack.length=0}
+function restorePositions(arr){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(arr),3));geo.computeVertexNormals();geo.computeBoundingSphere();sculptMesh.geometry.dispose();sculptMesh.geometry=geo;weldCache=null;if(sculptKind==='import')syncImport();refreshSculptUI()}
+function undoSculpt(){if(!sculptMesh||!undoStack.length)return;redoStack.push(sculptMesh.geometry.attributes.position.array.slice());restorePositions(undoStack.pop())}
+function redoSculpt(){if(!sculptMesh||!redoStack.length)return;undoStack.push(sculptMesh.geometry.attributes.position.array.slice());restorePositions(redoStack.pop())}
+function replaceSoupArray(pos){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.computeVertexNormals();geo.computeBoundingSphere();sculptMesh.geometry.dispose();sculptMesh.geometry=geo;weldCache=null;if(sculptKind==='import')syncImport();refreshSculptUI()}
+function replaceSoup(tris){const pos=new Float32Array(tris.length*9);tris.forEach((tr,i)=>tr.forEach((v,k)=>{const o=i*9+k*3;pos[o]=v[0];pos[o+1]=v[1];pos[o+2]=v[2]}));replaceSoupArray(pos)}
+function brushParam(kind,val){if(kind==='radius'){brush.radius=val/100;document.getElementById('v-bradius').textContent=brush.radius.toFixed(2);if(brushCursor)brushCursor.scale.setScalar(brush.radius)}if(kind==='strength'){brush.strength=val/100;document.getElementById('v-bstrength').textContent=val+'%'}}
+function buildWeld(){
+  if(weldCache)return weldCache;
+  const pos=sculptMesh.geometry.attributes.position,P=pos.array,n=pos.count;
+  const map=new Map(),rep=new Int32Array(n),members=[],repVert=[];
+  for(let i=0;i<n;i++){const key=Math.round(P[i*3]*4000)+','+Math.round(P[i*3+1]*4000)+','+Math.round(P[i*3+2]*4000);let u=map.get(key);if(u===undefined){u=members.length;map.set(key,u);members.push([]);repVert.push(i)}rep[i]=u;members[u].push(i)}
+  const U=members.length,nrm=new Float32Array(U*3);
+  for(let t=0;t+2<n;t+=3){const ax=P[t*3],ay=P[t*3+1],az=P[t*3+2];const ux=P[(t+1)*3]-ax,uy=P[(t+1)*3+1]-ay,uz=P[(t+1)*3+2]-az,vx=P[(t+2)*3]-ax,vy=P[(t+2)*3+1]-ay,vz=P[(t+2)*3+2]-az;const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;[rep[t],rep[t+1],rep[t+2]].forEach(u=>{nrm[u*3]+=nx;nrm[u*3+1]+=ny;nrm[u*3+2]+=nz})}
+  for(let u=0;u<U;u++){const l=Math.hypot(nrm[u*3],nrm[u*3+1],nrm[u*3+2]);if(l>1e-12){nrm[u*3]/=l;nrm[u*3+1]/=l;nrm[u*3+2]/=l}else{nrm[u*3+1]=1}}
+  const sets=[];for(let u=0;u<U;u++)sets.push(new Set());
+  for(let t=0;t+2<n;t+=3){const a=rep[t],b=rep[t+1],c=rep[t+2];sets[a].add(b);sets[a].add(c);sets[b].add(a);sets[b].add(c);sets[c].add(a);sets[c].add(b)}
+  const mirror=new Int32Array(U).fill(-1);
+  for(let u=0;u<U;u++){const vi=repVert[u];const key=Math.round(-P[vi*3]*4000)+','+Math.round(P[vi*3+1]*4000)+','+Math.round(P[vi*3+2]*4000);const m=map.get(key);if(m!==undefined)mirror[u]=m}
+  weldCache={rep:rep,members:members,repVert:repVert,nrm:nrm,nbrs:sets.map(s=>Array.from(s)),mirror:mirror,U:U};
+  return weldCache;
+}
+function applyPass(cx,cy,cz,nx,ny,nz){
+  const w=buildWeld(),posAttr=sculptMesh.geometry.attributes.position,P=posAttr.array;
+  const r=brush.radius,r2=r*r,s=brush.strength,dir=brush.invert?-1:1;
+  const snap=brush.type==='smooth'?P.slice():null;
+  for(let u=0;u<w.U;u++){
+    const vi=w.repVert[u],src=snap||P,px=src[vi*3],py=src[vi*3+1],pz=src[vi*3+2];
+    const dx=px-cx,dy=py-cy,dz=pz-cz,d2=dx*dx+dy*dy+dz*dz;if(d2>r2)continue;
+    const fall=0.5+0.5*Math.cos(Math.PI*Math.sqrt(d2)/r);
+    let mx=0,my=0,mz=0;
+    if(brush.type==='draw'||brush.type==='inflate'){const m=s*(brush.type==='draw'?0.055:0.085)*fall*dir;mx=w.nrm[u*3]*m;my=w.nrm[u*3+1]*m;mz=w.nrm[u*3+2]*m}
+    else if(brush.type==='pinch'){const m=s*0.4*fall;mx=-dx*m;my=-dy*m;mz=-dz*m}
+    else if(brush.type==='flatten'){const m=-(dx*nx+dy*ny+dz*nz)*s*fall;mx=nx*m;my=ny*m;mz=nz*m}
+    else if(brush.type==='smooth'){const nb=w.nbrs[u];if(!nb.length)continue;let ax=0,ay=0,az=0;nb.forEach(v2=>{const j=w.repVert[v2];ax+=snap[j*3];ay+=snap[j*3+1];az+=snap[j*3+2]});const iv=1/nb.length;mx=(ax*iv-px)*s*fall;my=(ay*iv-py)*s*fall;mz=(az*iv-pz)*s*fall}
+    if(mx||my||mz)w.members[u].forEach(i=>{P[i*3]+=mx;P[i*3+1]+=my;P[i*3+2]+=mz});
+  }
+  posAttr.needsUpdate=true;
+}
+function applyBrushAt(p,n){applyPass(p.x,p.y,p.z,n.x,n.y,n.z);if(brush.symmetry)applyPass(-p.x,p.y,p.z,-n.x,n.y,n.z)}
+function grabStart(p){
+  const w=buildWeld(),P=sculptMesh.geometry.attributes.position.array,items=[],seen=new Set();
+  const collect=(u,cx,cy,cz,mir)=>{const vi=w.repVert[u],px=P[vi*3],py=P[vi*3+1],pz=P[vi*3+2];const dx=px-cx,dy=py-cy,dz=pz-cz,d=Math.sqrt(dx*dx+dy*dy+dz*dz);if(d<brush.radius){items.push({u:u,sx:px,sy:py,sz:pz,f:0.5+0.5*Math.cos(Math.PI*d/brush.radius),mir:mir});seen.add(u)}};
+  for(let u=0;u<w.U;u++)collect(u,p.x,p.y,p.z,false);
+  if(brush.symmetry){const extra=[];items.forEach(it=>{const mu=w.mirror[it.u];if(mu>=0&&!seen.has(mu))extra.push(mu)});extra.forEach(mu=>collect(mu,-p.x,p.y,p.z,true))}
+  const camDir=new THREE.Vector3();camera.getWorldDirection(camDir);
+  grabInfo={items:items,startW:sculptMesh.localToWorld(p.clone()),planeN:camDir.negate().clone()};
+}
+function rayFromEvent(e){const rect=renderer.domElement.getBoundingClientRect();const m=new THREE.Vector2(((e.clientX-rect.left)/rect.width)*2-1,-((e.clientY-rect.top)/rect.height)*2+1);const ray=new THREE.Raycaster();ray.setFromCamera(m,camera);return ray}
+function grabMove(e){
+  if(!grabInfo)return;
+  const ray=rayFromEvent(e),plane=new THREE.Plane(),pt=new THREE.Vector3();
+  plane.setFromNormalAndCoplanarPoint(grabInfo.planeN,grabInfo.startW);
+  if(!ray.ray.intersectPlane(plane,pt))return;
+  const local=sculptMesh.worldToLocal(pt.clone()),startL=sculptMesh.worldToLocal(grabInfo.startW.clone());
+  const dx=local.x-startL.x,dy=local.y-startL.y,dz=local.z-startL.z;
+  const w=buildWeld(),posAttr=sculptMesh.geometry.attributes.position,P=posAttr.array;
+  grabInfo.items.forEach(it=>{const ddx=it.mir?-dx:dx,tx=it.sx+ddx*it.f,ty=it.sy+dy*it.f,tz=it.sz+dz*it.f;w.members[it.u].forEach(i=>{P[i*3]=tx;P[i*3+1]=ty;P[i*3+2]=tz})});
+  posAttr.needsUpdate=true;
+}
+function sculptHit(e){if(!sculptMesh)return null;const ray=rayFromEvent(e);const hits=ray.intersectObject(sculptMesh);return hits&&hits.length?hits[0]:null}
+function showBrushCursor(worldPoint){if(!brushCursor){brushCursor=new THREE.Mesh(new THREE.SphereGeometry(1,18,12),new THREE.MeshBasicMaterial({color:0xff5a1f,wireframe:true,transparent:true,opacity:0.65,depthTest:false}));brushCursor.renderOrder=999;scene.add(brushCursor)}brushCursor.visible=true;brushCursor.position.copy(worldPoint);brushCursor.scale.setScalar(brush.radius)}
+function onSculptDown(e){
+  if(!sculptActive||!sculptMesh||e.target!==renderer.domElement)return;
+  const hit=sculptHit(e);if(!hit)return;
+  e.stopPropagation();e.preventDefault();
+  if(controls)controls.enabled=false;
+  stroking=true;pushUndo();
+  const p=sculptMesh.worldToLocal(hit.point.clone()),n=hit.face&&hit.face.normal?hit.face.normal.clone():new THREE.Vector3(0,0,1);
+  if(brush.type==='grab')grabStart(p);else{applyBrushAt(p,n);sculptMesh.geometry.computeVertexNormals()}
+  showBrushCursor(hit.point);
+}
+function onSculptMove(e){
+  if(!sculptActive||!sculptMesh)return;
+  if(stroking){
+    if(brush.type==='grab')grabMove(e);
+    else{const hit=sculptHit(e);if(hit){const p=sculptMesh.worldToLocal(hit.point.clone()),n=hit.face&&hit.face.normal?hit.face.normal.clone():new THREE.Vector3(0,0,1);applyBrushAt(p,n);showBrushCursor(hit.point)}}
+    return;
+  }
+  if(e.buttons)return;
+  if(e.target===renderer.domElement){const hit=sculptHit(e);if(hit){showBrushCursor(hit.point);if(controls)controls.enabled=false}else{if(brushCursor)brushCursor.visible=false;if(controls)controls.enabled=true}}
+}
+function onSculptUp(){if(!stroking)return;stroking=false;grabInfo=null;if(controls)controls.enabled=true;finalizeGeom()}
+if(typeof THREE!=='undefined'&&typeof renderer!=='undefined'&&renderer&&renderer.domElement){
+  wrap.addEventListener('pointerdown',onSculptDown,true);
+  window.addEventListener('pointermove',onSculptMove);
+  window.addEventListener('pointerup',onSculptUp);
+  window.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&sculptMesh){const k=(e.key||'').toLowerCase();if(k==='z'&&!e.shiftKey){e.preventDefault();undoSculpt()}else if(k==='z'||k==='y'){e.preventDefault();redoSculpt()}}});
+}
+// ---------- Mesh operations ----------
+function toIndexed(tol){
+  const P=sculptMesh.geometry.attributes.position.array,map=new Map(),verts=[],idx=new Uint32Array(P.length/3),iv=1/tol;
+  for(let i=0;i<P.length/3;i++){const x=P[i*3],y=P[i*3+1],z=P[i*3+2],key=Math.round(x*iv)+','+Math.round(y*iv)+','+Math.round(z*iv);let u=map.get(key);if(u===undefined){u=verts.length/3;map.set(key,u);verts.push(x,y,z)}idx[i]=u}
+  return {v:new Float32Array(verts),idx:idx};
+}
+function fromIndexed(v,idx){const pos=new Float32Array(idx.length*3);for(let i=0;i<idx.length;i++){const u=idx[i];pos[i*3]=v[u*3];pos[i*3+1]=v[u*3+1];pos[i*3+2]=v[u*3+2]}replaceSoupArray(pos)}
+function idxNeighbors(v,idx){const sets=[];for(let i=0;i<v.length/3;i++)sets.push(new Set());for(let t=0;t<idx.length;t+=3){const a=idx[t],b=idx[t+1],c=idx[t+2];sets[a].add(b);sets[a].add(c);sets[b].add(a);sets[b].add(c);sets[c].add(a);sets[c].add(b)}return sets.map(s=>Array.from(s))}
+function idxNormals(v,idx){const nrm=new Float32Array(v.length);for(let t=0;t<idx.length;t+=3){const a=idx[t],b=idx[t+1],c=idx[t+2];const ax=v[a*3],ay=v[a*3+1],az=v[a*3+2];const ux=v[b*3]-ax,uy=v[b*3+1]-ay,uz=v[b*3+2]-az,vx=v[c*3]-ax,vy=v[c*3+1]-ay,vz=v[c*3+2]-az;const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;[a,b,c].forEach(u=>{nrm[u*3]+=nx;nrm[u*3+1]+=ny;nrm[u*3+2]+=nz})}for(let i=0;i<nrm.length;i+=3){const l=Math.hypot(nrm[i],nrm[i+1],nrm[i+2]);if(l>1e-12){nrm[i]/=l;nrm[i+1]/=l;nrm[i+2]/=l}}return nrm}
+function smoothIndexed(v,idx,iters,amt){const nbrs=idxNeighbors(v,idx);for(let it=0;it<iters;it++){const src=v.slice();for(let u=0;u<v.length/3;u++){const nb=nbrs[u];if(!nb.length)continue;let ax=0,ay=0,az=0;nb.forEach(j=>{ax+=src[j*3];ay+=src[j*3+1];az+=src[j*3+2]});const iv=1/nb.length;v[u*3]+=(ax*iv-v[u*3])*amt;v[u*3+1]+=(ay*iv-v[u*3+1])*amt;v[u*3+2]+=(az*iv-v[u*3+2])*amt}}}
+function subdivideIndexed(v,idx){const edge=new Map(),verts=Array.from(v);const mid=(a,b)=>{const key=a<b?a+'_'+b:b+'_'+a;let m=edge.get(key);if(m===undefined){m=verts.length/3;verts.push((v[a*3]+v[b*3])/2,(v[a*3+1]+v[b*3+1])/2,(v[a*3+2]+v[b*3+2])/2);edge.set(key,m)}return m};const out=[];for(let t=0;t<idx.length;t+=3){const a=idx[t],b=idx[t+1],c=idx[t+2],ab=mid(a,b),bc=mid(b,c),ca=mid(c,a);out.push(a,ab,ca,ab,b,bc,ca,bc,c,ab,bc,ca)}return {v:new Float32Array(verts),idx:new Uint32Array(out)}}
+function cleanIndexed(d){const v=d.v,idx=d.idx,seen=new Set(),out=[];for(let t=0;t<idx.length;t+=3){const a=idx[t],b=idx[t+1],c=idx[t+2];if(a===b||b===c||a===c)continue;const ax=v[a*3],ay=v[a*3+1],az=v[a*3+2];const ux=v[b*3]-ax,uy=v[b*3+1]-ay,uz=v[b*3+2]-az,vx=v[c*3]-ax,vy=v[c*3+1]-ay,vz=v[c*3+2]-az;const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;if(nx*nx+ny*ny+nz*nz<1e-16)continue;const key=[a,b,c].sort((p,q)=>p-q).join('_');if(seen.has(key))continue;seen.add(key);out.push(a,b,c)}return {v:v,idx:new Uint32Array(out)}}
+function meshDiag(){const g=sculptMesh.geometry;if(!g.boundingSphere)g.computeBoundingSphere();return (g.boundingSphere?g.boundingSphere.radius*2:1)||1}
+function clipPolyPlane(poly,c,below){const out=[];for(let i=0;i<poly.length;i++){const cur=poly[i],nxt=poly[(i+1)%poly.length];const cin=below?cur[1]<=c+1e-9:cur[1]>=c-1e-9,nin=below?nxt[1]<=c+1e-9:nxt[1]>=c-1e-9;if(cin)out.push(cur);if(cin!==nin){const t=(c-cur[1])/((nxt[1]-cur[1])||1e-12);out.push([cur[0]+(nxt[0]-cur[0])*t,c,cur[2]+(nxt[2]-cur[2])*t])}}return out}
+function triArea2(t){const ux=t[1][0]-t[0][0],uy=t[1][1]-t[0][1],uz=t[1][2]-t[0][2],vx=t[2][0]-t[0][0],vy=t[2][1]-t[0][1],vz=t[2][2]-t[0][2];const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;return nx*nx+ny*ny+nz*nz}
+function loopCutOp(){const g=sculptMesh.geometry;g.computeBoundingBox();const bb=g.boundingBox,c=(bb.min.y+bb.max.y)/2,out=[];trisFromGeometry(g).forEach(tr=>{let added=false;[clipPolyPlane(tr,c,true),clipPolyPlane(tr,c,false)].forEach(poly=>{if(poly.length>=3)for(let i=1;i+1<poly.length;i++){const t=[poly[0],poly[i],poly[i+1]];if(triArea2(t)>1e-14){out.push(t);added=true}}});if(!added)out.push(tr)});replaceSoup(out)}
+function bridgeOp(){
+  const d=toIndexed(1e-4),v=d.v,idx=d.idx;
+  const ec=new Map(),ek=(a,b)=>a<b?a+'_'+b:b+'_'+a;
+  for(let t=0;t<idx.length;t+=3){[ek(idx[t],idx[t+1]),ek(idx[t+1],idx[t+2]),ek(idx[t+2],idx[t])].forEach(k=>ec.set(k,(ec.get(k)||0)+1))}
+  const badj=new Map();
+  ec.forEach((cnt,k)=>{if(cnt===1){const parts=k.split('_'),a=+parts[0],b=+parts[1];if(!badj.has(a))badj.set(a,[]);if(!badj.has(b))badj.set(b,[]);badj.get(a).push(b);badj.get(b).push(a)}});
+  const loops=[],visited=new Set();
+  badj.forEach((ns,start)=>{if(visited.has(start))return;const loop=[start];visited.add(start);let prev=-1,cur=start;for(let guard=0;guard<100000;guard++){const ns2=badj.get(cur)||[];const nxt=ns2.find(x=>x!==prev&&!visited.has(x));if(nxt===undefined)break;loop.push(nxt);visited.add(nxt);prev=cur;cur=nxt}if(loop.length>=3)loops.push(loop)});
+  const P=u=>[v[u*3],v[u*3+1],v[u*3+2]],add=[];
+  if(loops.length>=2){
+    loops.sort((a,b)=>b.length-a.length);
+    const A=loops[0];let B=loops[1];
+    let bi=0,bd=1e30;B.forEach((u,i)=>{const p=P(u),q=P(A[0]),dd=(p[0]-q[0])*(p[0]-q[0])+(p[1]-q[1])*(p[1]-q[1])+(p[2]-q[2])*(p[2]-q[2]);if(dd<bd){bd=dd;bi=i}});B=B.slice(bi).concat(B.slice(0,bi));
+    const N=Math.max(A.length,B.length);
+    for(let k=0;k<N;k++){const a0=P(A[Math.floor(k*A.length/N)%A.length]),a1=P(A[Math.floor((k+1)*A.length/N)%A.length]),b0=P(B[Math.floor(k*B.length/N)%B.length]),b1=P(B[Math.floor((k+1)*B.length/N)%B.length]);add.push([a0,b0,b1]);add.push([a0,b1,a1])}
+  }else{
+    const parent=new Int32Array(v.length/3);for(let i=0;i<parent.length;i++)parent[i]=i;
+    const find=x=>{while(parent[x]!==x){parent[x]=parent[parent[x]];x=parent[x]}return x};
+    for(let t=0;t<idx.length;t+=3){const ra=find(idx[t]);[idx[t+1],idx[t+2]].forEach(u=>{const ru=find(u);if(ru!==ra)parent[ru]=ra})}
+    const comps=new Map();for(let i=0;i<parent.length;i++){const r=find(i);if(!comps.has(r))comps.set(r,[]);comps.get(r).push(i)}
+    const list=Array.from(comps.values()).sort((a,b)=>b.length-a.length);
+    let pa=null,pb=null;
+    if(list.length>=2){
+      const A=list[0],B=list[1];let bd=1e30;const stepA=Math.max(1,Math.floor(A.length/400)),stepB=Math.max(1,Math.floor(B.length/400));
+      for(let i=0;i<A.length;i+=stepA)for(let j=0;j<B.length;j+=stepB){const p=P(A[i]),q=P(B[j]),dd=(p[0]-q[0])*(p[0]-q[0])+(p[1]-q[1])*(p[1]-q[1])+(p[2]-q[2])*(p[2]-q[2]);if(dd<bd){bd=dd;pa=p;pb=q}}
+    }
+    if(!pa){let lo=0,hi=0;for(let i=0;i<parent.length;i++){if(v[i*3+1]<v[lo*3+1])lo=i;if(v[i*3+1]>v[hi*3+1])hi=i}pa=P(lo);pb=P(hi)}
+    boneT(add,pa,pb,Math.max(0.008,meshDiag()*0.012),12);
+  }
+  replaceSoup(trisFromGeometry(sculptMesh.geometry).concat(add));
+}
+function meshOp(name){
+  if(!ensureSculptTarget())return;
+  pushUndo();
+  try{
+    if(name==='normals'){sculptMesh.geometry.computeVertexNormals()}
+    else if(name==='subdivide'){const d=toIndexed(1e-4),s=subdivideIndexed(d.v,d.idx);fromIndexed(s.v,s.idx)}
+    else if(name==='bevel'){const d=toIndexed(1e-4),s=subdivideIndexed(d.v,d.idx);smoothIndexed(s.v,s.idx,1,0.5);fromIndexed(s.v,s.idx)}
+    else if(name==='extrude'){const d=toIndexed(1e-4),nrm=idxNormals(d.v,d.idx);for(let i=0;i<d.v.length;i++)d.v[i]+=nrm[i]*0.05;fromIndexed(d.v,d.idx)}
+    else if(name==='inset'){const tris=trisFromGeometry(sculptMesh.geometry);tris.forEach(t=>{const cx=(t[0][0]+t[1][0]+t[2][0])/3,cy=(t[0][1]+t[1][1]+t[2][1])/3,cz=(t[0][2]+t[1][2]+t[2][2])/3;t.forEach(p=>{p[0]+=(cx-p[0])*0.3;p[1]+=(cy-p[1])*0.3;p[2]+=(cz-p[2])*0.3})});replaceSoup(tris)}
+    else if(name==='loopcut'){loopCutOp()}
+    else if(name==='bridge'){bridgeOp()}
+    else if(name==='mirror'){const tris=trisFromGeometry(sculptMesh.geometry);const add=tris.map(t=>[[-t[0][0],t[0][1],t[0][2]],[-t[2][0],t[2][1],t[2][2]],[-t[1][0],t[1][1],t[1][2]]]);replaceSoup(tris.concat(add))}
+    else if(name==='decimate'){const d=cleanIndexed(toIndexed(meshDiag()/26));fromIndexed(d.v,d.idx)}
+    else if(name==='remesh'){const d=cleanIndexed(toIndexed(meshDiag()/110));smoothIndexed(d.v,d.idx,2,0.35);fromIndexed(d.v,d.idx)}
+    else if(name==='repair'){const d=cleanIndexed(toIndexed(1e-4));fromIndexed(d.v,d.idx)}
+  }catch(err){/* leave mesh as-is */}
+  weldCache=null;if(sculptKind==='import')syncImport();refreshSculptUI();
+}
+[['draw','Draw'],['smooth','Smooth'],['inflate','Inflate'],['pinch','Pinch'],['flatten','Flatten'],['grab','Grab']].forEach((pair,i)=>{const b=document.createElement('button');b.textContent=pair[1];if(i===0)b.classList.add('on');b.onclick=()=>{brush.type=pair[0];document.querySelectorAll('#brushGrid button').forEach(x=>x.classList.remove('on'));b.classList.add('on')};document.getElementById('brushGrid').appendChild(b)});
+[['subdivide','Subdivide'],['bevel','Bevel'],['inset','Inset'],['extrude','Extrude'],['loopcut','Loop cut'],['bridge','Bridge'],['mirror','Mirror'],['decimate','Decimate'],['remesh','Remesh'],['normals','Recalc normals'],['repair','Repair']].forEach(pair=>{const b=document.createElement('button');b.textContent=pair[1];b.onclick=()=>meshOp(pair[0]);document.getElementById('meshOps').appendChild(b)});
+window.__meshInfo=function(){if(!sculptMesh)return null;const a=sculptMesh.geometry.attributes.position.array;let s=0;for(let i=0;i<a.length;i+=89)s+=a[i];return{kind:sculptKind,tris:Math.round(a.length/9),verts:a.length/3,checksum:Math.round(s*1000)/1000}};
+window.__applyMeshOp=function(name){meshOp(name);return window.__meshInfo()};
+window.__sculptTest=function(){if(!ensureSculptTarget())return false;const g=sculptMesh.geometry;g.computeBoundingBox();const bb=g.boundingBox;applyBrushAt(new THREE.Vector3((bb.min.x+bb.max.x)/2,(bb.min.y+bb.max.y)/2,bb.max.z),new THREE.Vector3(0,0,1));finalizeGeom();return window.__meshInfo()};
+window.__jointTris=function(id){const j=jointDefs().find(x=>x.id===id);return j?jointTris(j).length:0};
+
+// ---------- Per-joint STL export ----------
+function jointDefs(){const J=id=>joints.find(j=>j.id===id);const hip=J('hipL');const pelvis={id:'pelvis',name:'Pelvis',type:'ball',ball:hip?hip.ball:6.5,clear:hip?hip.clear:0.32,fric:60};return [J('neck'),J('chest'),J('waist'),pelvis,J('shL'),J('shR'),J('elL'),J('elR'),J('wrL'),J('wrR'),J('hipL'),J('hipR'),J('kneeL'),J('kneeR'),J('ankL'),J('ankR')].filter(Boolean)}
+function jointFileName(j){return 'joint-'+j.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')+'-'+currentScale+'mm.stl'}
+function jointTris(j){
+  const t=[],f=currentScale/150,ballR=j.ball/2,clear=j.clear;
+  if(j.id==='pelvis'){
+    const hip=joints.find(x=>x.id==='hipL'),waist=joints.find(x=>x.id==='waist');
+    const hr=hip.ball/2,hi=hr+hip.clear,ho=hi+Math.max(1.2,1.3*f),hh=Math.max(6,hip.ball*0.9);
+    boxT(t,0,0,0,50*f,26*f,30*f);
+    tubeT(t,-15*f,-13*f-hh/2+2,0,ho,hi,hh,22);tubeT(t,15*f,-13*f-hh/2+2,0,ho,hi,hh,22);
+    const wr2=waist.ball/2;cylT(t,0,13*f+2,0,Math.max(1.3,wr2*0.42),4.5);sphT(t,0,13*f+4+wr2,0,wr2,1,18,12);
+    return yUpToSTL(t);
+  }
+  if(j.type==='hinge'||j.type==='double'){
+    const R=ballR+1.1,pinR=Math.max(1.0,ballR*0.32),bw=Math.max(2.2,ballR),gap=bw*0.85,nb=j.type==='double'?2:1,W=nb*bw+(nb-1)*gap;
+    cylT(t,0,R+7*f,0,R*0.92,14*f+2);
+    let x=-W/2;for(let i=0;i<nb;i++){boneT(t,[x,0,0],[x+bw,0,0],R,18);x+=bw+gap}
+    const cheekH=R*1.55+8*f,cheekY=-(R*0.45)-4*f,cheekD=R*1.5,cw=gap;
+    const cheekAt=cx=>boxT(t,cx,cheekY,0,cw,cheekH,cheekD);
+    cheekAt(-(W/2+cw/2));cheekAt(W/2+cw/2);
+    let gx=-W/2+bw+gap/2;for(let i=0;i<nb-1;i++){cheekAt(gx);gx+=bw+gap}
+    boxT(t,0,-(R+4*f),0,W+2*cw,8*f,cheekD);
+    cylT(t,0,-(R+8*f)-7*f+2,0,R*0.92,14*f);
+    boneT(t,[-(W/2+cw+1),0,0],[W/2+cw+1,0,0],pinR,14);
+    return yUpToSTL(t);
+  }
+  if(j.type==='swivel'){
+    const pinR=Math.max(1.4,ballR*0.55),rI=pinR+clear,rO=rI+Math.max(1.2,1.3*f),h=Math.max(5,j.ball*0.9);
+    cylT(t,0,h/2+1+8*f,0,ballR+1.8,16*f);
+    cylT(t,0,0,0,pinR,h+2);
+    tubeT(t,0,0,0,rO,rI,h,22);
+    cylT(t,0,-h/2-1-8*f,0,rO*0.95,16*f);
+    return yUpToSTL(t);
+  }
+  const rI=ballR+clear,rO=rI+Math.max(1.2,1.3*f),h=Math.max(5,j.ball*0.9);
+  cylT(t,0,h/2+1+8*f,0,ballR+1.8,16*f);
+  cylT(t,0,ballR*0.5,0,Math.max(1.3,ballR*0.42),j.ball+2.5);
+  sphT(t,0,0,0,ballR,1,20,14);
+  tubeT(t,0,0,0,rO,rI,h,22);
+  cylT(t,0,-h/2-1-8*f,0,rO*0.95,16*f);
+  return yUpToSTL(t);
+}
+let __crcTable=null;
+function crc32(data){if(!__crcTable){__crcTable=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);__crcTable[n]=c>>>0}}let c=0xFFFFFFFF;for(let i=0;i<data.length;i++)c=__crcTable[(c^data[i])&0xFF]^(c>>>8);return (c^0xFFFFFFFF)>>>0}
+function zipStore(files){
+  const enc=new TextEncoder(),chunks=[],central=[];let offset=0;
+  files.forEach(fl=>{const nb=enc.encode(fl.name),crc=crc32(fl.data),lh=new ArrayBuffer(30),dv=new DataView(lh);dv.setUint32(0,0x04034b50,true);dv.setUint16(4,20,true);dv.setUint32(14,crc,true);dv.setUint32(18,fl.data.length,true);dv.setUint32(22,fl.data.length,true);dv.setUint16(26,nb.length,true);chunks.push(new Uint8Array(lh),nb,fl.data);central.push({nb:nb,crc:crc,size:fl.data.length,offset:offset});offset+=30+nb.length+fl.data.length});
+  const cdStart=offset;
+  central.forEach(c=>{const ch=new ArrayBuffer(46),dv=new DataView(ch);dv.setUint32(0,0x02014b50,true);dv.setUint16(4,20,true);dv.setUint16(6,20,true);dv.setUint32(16,c.crc,true);dv.setUint32(20,c.size,true);dv.setUint32(24,c.size,true);dv.setUint16(28,c.nb.length,true);dv.setUint32(42,c.offset,true);chunks.push(new Uint8Array(ch),c.nb);offset+=46+c.nb.length});
+  const end=new ArrayBuffer(22),dv=new DataView(end);dv.setUint32(0,0x06054b50,true);dv.setUint16(8,central.length,true);dv.setUint16(10,central.length,true);dv.setUint32(12,offset-cdStart,true);dv.setUint32(16,cdStart,true);chunks.push(new Uint8Array(end));
+  return new Blob(chunks,{type:'application/zip'});
+}
+function downloadJoint(j){const blob=stlBlob(jointTris(j));const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=jointFileName(j);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
+function downloadAllJoints(){const defs=jointDefs();try{const files=defs.map(j=>({name:jointFileName(j),data:stlBytes(jointTris(j))}));const blob=zipStore(files);const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='figurelab-joints-'+currentScale+'mm.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}catch(err){defs.forEach((j,i)=>setTimeout(()=>downloadJoint(j),i*300))}}
+(function(){const shortNames={neck:'Neck',chest:'Chest',waist:'Waist',pelvis:'Pelvis',shL:'Sh · L',shR:'Sh · R',elL:'El · L',elR:'El · R',wrL:'Wr · L',wrR:'Wr · R',hipL:'Hip · L',hipR:'Hip · R',kneeL:'Knee · L',kneeR:'Knee · R',ankL:'Ank · L',ankR:'Ank · R'};const jg=document.getElementById('jointGrid');if(jg)jointDefs().forEach(j=>{const b=document.createElement('button');b.textContent=shortNames[j.id]||j.name;b.onclick=()=>downloadJoint(j);jg.appendChild(b)})})();
+
 // init UI
 renderJointList(); selectJoint(joints[0]); renderParts(); updatePrintScore(); setTimeout(resize,50); setTimeout(resize,400);
 </script>
