@@ -10,6 +10,12 @@
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/PLYLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fflate@0.7.4/umd/index.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/FBXLoader.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <style>
 :root{
   --bg:#0e0f12; --panel:#16181e; --panel2:#1d2028; --panel3:#222631;
@@ -58,8 +64,8 @@ a{color:inherit}
 .hud-card p{margin:0;font-size:12px;line-height:1.45;color:#c8cbd3}
 .hud-right{text-align:right;font-family:"JetBrains Mono",monospace;font-size:11px;line-height:1.6}
 .inspector{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-width:0}
-.tabs{display:flex;border-bottom:1px solid var(--line)}
-.tabs button{flex:1;background:transparent;border:0;border-bottom:2px solid transparent;padding:12px 4px;font-weight:700;font-size:13px;color:var(--muted);cursor:pointer}
+.tabs{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.tabs button{flex:1 1 auto;background:transparent;border:0;border-bottom:2px solid transparent;padding:12px 3px;font-weight:700;font-size:13px;color:var(--muted);cursor:pointer}
 .tabs button.on{color:var(--ink);border-bottom-color:var(--accent)}
 .panel-scroll{overflow:auto;padding:14px}
 .tabpage{display:none}.tabpage.on{display:block}
@@ -174,7 +180,7 @@ td{padding:7px 6px;border-bottom:1px solid var(--line)}
     <span style="color:var(--teal)">● Ready</span>
   </div>
   <button class="btn" onclick="resetAll()">Reset</button>
-  <button class="btn" onclick="document.getElementById('stlFile').click()">Import STL ↑</button>
+  <button class="btn" onclick="document.getElementById('stlFile').click()">Import model ↑</button>
   <button class="btn btn-primary" onclick="downloadSTL('assembled')">Export STL ↓</button>
 </header>
 
@@ -245,7 +251,8 @@ td{padding:7px 6px;border-bottom:1px solid var(--line)}
       </div>
       <div id="startOverlay">
         <div class="start-card">
-          <button class="btn btn-primary start-import" type="button" onclick="document.getElementById('stlFile').click()">Import STL ↑</button>
+          <button class="btn btn-primary start-import" type="button" onclick="document.getElementById('stlFile').click()">Import model ↑</button>
+          <div style="text-align:center;font-size:11px;color:var(--muted);margin-top:-4px">STL · OBJ · glTF / GLB · PLY · 3MF · FBX</div>
           <div class="start-or">or start from a template</div>
           <div class="start-temps" id="startTemps"></div>
         </div>
@@ -271,6 +278,8 @@ td{padding:7px 6px;border-bottom:1px solid var(--line)}
       <button onclick="switchTab(this,'pose')">Pose</button>
       <button onclick="switchTab(this,'sculpt')">Sculpt</button>
       <button onclick="switchTab(this,'mesh')">Mesh</button>
+      <button onclick="switchTab(this,'cut')">Cut</button>
+      <button onclick="switchTab(this,'editor')">Editor</button>
       <button onclick="switchTab(this,'print')">Export</button>
     </div>
     <div class="panel-scroll">
@@ -317,6 +326,12 @@ td{padding:7px 6px;border-bottom:1px solid var(--line)}
           <div class="socket" id="socketViz" style="width:72px;height:72px"><div class="ball" id="ballViz" style="width:44px;height:44px"></div></div>
           <div><b id="vizTitle" style="font-size:13px">0.30 mm gap — snap-fit</b></div>
         </div>
+        <p class="label">Printer $slop — all joiners</p>
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div><div class="range-row"><span>$slop</span><span class="range-val" id="gv-slop">0.20 mm</span></div><input type="range" id="r-slop" min="0" max="50" value="20" oninput="globalSlopParam(this.value)"></div>
+          <div><div class="range-row"><span>Chamfer / rounding</span><span class="range-val" id="gv-cham">0.30</span></div><input type="range" id="r-cham" min="0" max="80" value="30" oninput="globalChamParam(this.value)"></div>
+        </div>
+        <div id="boslControls"></div>
       </section>
 
       <!-- POSE -->
@@ -367,6 +382,135 @@ td{padding:7px 6px;border-bottom:1px solid var(--line)}
         <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" style="flex:1" onclick="undoSculpt()">Undo</button><button class="btn" style="flex:1" onclick="redoSculpt()">Redo</button></div>
       </section>
 
+      <!-- CUT -->
+      <section id="tab-cut" class="tabpage">
+        <p class="label">Cut</p>
+        <div id="cutSource" style="font-size:13px;font-weight:600">—</div>
+        <p class="label">Piece</p>
+        <select id="cutPieceSel" style="width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--ink)"></select>
+        <p class="label">Plane axis</p>
+        <div class="seg" id="cutAxisSeg" role="group" aria-label="Cut axis">
+          <button onclick="cutSetAxis(this,'x')">X</button>
+          <button onclick="cutSetAxis(this,'y')">Y</button>
+          <button class="on" onclick="cutSetAxis(this,'z')">Z</button>
+        </div>
+        <div style="margin-top:14px"><div class="range-row"><span>Position</span><span class="range-val" id="v-cutpos">50%</span></div><input type="range" id="r-cutpos" min="2" max="98" value="50" oninput="cutSetPos(this.value)"></div>
+        <p class="label">At joint</p>
+        <div style="display:flex;gap:8px">
+          <select id="cutJointSel" style="flex:1;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--ink)"></select>
+          <button class="btn" onclick="cutAtJoint()">Cut there</button>
+        </div>
+        <p class="label">Joiner at cut</p>
+        <select id="cutJoinerSel" style="width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--ink)">
+          <option value="">None</option>
+          <option value="ball">Ball &amp; Socket</option>
+          <option value="snappin">Snap Pin + Socket</option>
+          <option value="dovetail">Dovetail</option>
+          <option value="halfjoiner">Half Joiner</option>
+          <option value="fulljoiner">Full Joiner</option>
+          <option value="rabbit">Rabbit Clip</option>
+          <option value="hirth">Hirth Spline</option>
+          <option value="hinge">Hinge</option>
+          <option value="magnetic">Magnetic Socket</option>
+          <option value="threaded">Threaded Screw</option>
+          <option value="bayonet">Bayonet Twist-Lock</option>
+          <option value="slottab">Slot &amp; Tab</option>
+          <option value="frictionpeg">Friction Peg</option>
+          <option value="hingepin">Hinge Pin</option>
+          <option value="snapball">Snap Ball &amp; Socket</option>
+          <option value="universal">Universal Joint</option>
+        </select>
+        <button class="btn btn-primary" style="width:100%;margin-top:14px" onclick="doCut()">Cut piece</button>
+        <p class="label">Pieces</p>
+        <div id="cutPieces" style="display:flex;flex-direction:column;gap:8px"></div>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="btn" style="flex:1" onclick="downloadAllPieces()">All pieces — ZIP ↓</button>
+          <button class="btn" style="flex:1" onclick="resetCut()">Reset</button>
+        </div>
+        <p id="cutMeta" style="font-size:12px;color:var(--muted);line-height:1.5;margin:10px 0 0"></p>
+      </section>
+
+      <!-- EDITOR -->
+      <section id="tab-editor" class="tabpage">
+        <p class="label">Editor — working copy</p>
+        <div id="edSource" style="font-size:13px;font-weight:600">—</div>
+        <p style="font-size:12px;color:var(--muted);line-height:1.5;margin:6px 0 0">Edits apply to a working copy of the imported model (or the figure). Recolor, splits and the keychain export from here; the original import and figure stay untouched.</p>
+        <button class="btn" style="width:100%;margin-top:10px" onclick="edCapture(true)">Reload working copy from current model</button>
+
+        <p class="label">Model recolor</p>
+        <div style="font-size:13px;margin-bottom:6px">Click the model in the viewport to select the connected region that follows its shape.</div>
+        <div><div class="range-row"><span>Shape tolerance (normal angle)</span><span class="range-val" id="v-edangle">35°</span></div><input type="range" id="r-edangle" min="5" max="85" value="35" oninput="edAngleParam(this.value)"></div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:10px">
+          <input type="color" id="edColor" value="#2f6fde" style="width:52px;height:38px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);cursor:pointer">
+          <button class="btn btn-primary" style="flex:1" onclick="edApplyColor()">Apply color to selection</button>
+        </div>
+        <div id="edSelInfo" style="font-size:12px;color:var(--muted);margin-top:8px">No region selected yet.</div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button class="btn" style="flex:1" onclick="edUndoColor()">Undo color</button>
+          <button class="btn" style="flex:1" onclick="edClearColors()">Clear all colors</button>
+        </div>
+        <p class="label">Color regions</p>
+        <div id="edRegions" style="display:flex;flex-direction:column;gap:6px"></div>
+        <p style="font-size:12px;color:var(--muted);line-height:1.5;margin:8px 0 0">Colors export in <b style="color:var(--ink)">3MF</b> and <b style="color:var(--ink)">GLB</b>. STL has no color — an STL download keeps the geometry only. OBJ also exports geometry only here.</p>
+
+        <p class="label">Hinge — color boolean</p>
+        <div style="font-size:13px;margin-bottom:6px">Split the model into two movable halves on a hinge pin. Each half keeps its colors.</div>
+        <div class="seg" id="edHingeAxisSeg" role="group" aria-label="Hinge cut axis">
+          <button onclick="edHingeSetAxis(this,'x')">X</button>
+          <button onclick="edHingeSetAxis(this,'y')">Y</button>
+          <button class="on" onclick="edHingeSetAxis(this,'z')">Z</button>
+        </div>
+        <div style="margin-top:12px"><div class="range-row"><span>Split position</span><span class="range-val" id="v-edhingepos">50%</span></div><input type="range" id="r-edhingepos" min="15" max="85" value="50" oninput="edHingeSetPos(this.value)"></div>
+        <button class="btn btn-primary" style="width:100%;margin-top:12px" onclick="edDoHinge()">Split with hinge → pieces</button>
+
+        <p class="label">Smart split</p>
+        <div style="font-size:13px;margin-bottom:6px">Split by structure — separate solids first, then natural creases — with a peg + socket collar auto-added where two parts touch.</div>
+        <button class="btn btn-primary" style="width:100%" onclick="edSmartSplit()">Smart split → pieces</button>
+        <p id="edSmartMeta" style="font-size:12px;color:var(--muted);line-height:1.5;margin:8px 0 0"></p>
+
+        <p class="label">Curve split</p>
+        <div style="font-size:13px;margin-bottom:6px">Turn on Draw, then click points on the model in the viewport. The curve is smoothed, then pushed straight through the model along the view direction as the cutting surface.</div>
+        <div style="display:flex;gap:8px">
+          <button class="btn" id="edDrawBtn" style="flex:1" onclick="edToggleDraw()">Draw: off</button>
+          <button class="btn" style="flex:1" onclick="edCurveClear()">Clear points</button>
+        </div>
+        <button class="btn btn-primary" style="width:100%;margin-top:8px" onclick="edCurveSplit()">Split along curve → pieces</button>
+        <p id="edCurveInfo" style="font-size:12px;color:var(--muted);line-height:1.5;margin:8px 0 0">Approximation, stated plainly: the seam follows your curve extruded along the camera direction at the moment you split, and each piece is closed with a best-fit fan cap along the seam — not a boolean-exact surface.</p>
+
+        <p class="label">Editor pieces</p>
+        <div id="edPieces" style="display:flex;flex-direction:column;gap:8px"></div>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="btn" style="flex:1" onclick="edDownloadAllPieces()">All pieces — ZIP ↓</button>
+          <button class="btn" style="flex:1" onclick="edClearPieces()">Clear pieces</button>
+        </div>
+
+        <p class="label">Resize to fit</p>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input type="number" id="edHeight" value="150" min="10" max="600" step="1" style="flex:1;padding:9px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--ink)">
+          <span style="font-size:13px;color:var(--muted)">mm tall</span>
+          <button class="btn" onclick="edFitHeight()">Fit height</button>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
+          <select id="edBed" style="flex:1;padding:9px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--ink)">
+            <option value="180">Print bed 180 × 180 mm</option>
+            <option value="220" selected>Print bed 220 × 220 mm</option>
+            <option value="256">Print bed 256 × 256 mm</option>
+            <option value="350">Print bed 350 × 350 mm</option>
+          </select>
+          <button class="btn" onclick="edFitBed()">Fit bed</button>
+        </div>
+        <p id="edDims" style="font-size:12px;color:var(--muted);line-height:1.5;margin:8px 0 0"></p>
+
+        <p class="label">Keychain</p>
+        <label style="display:flex;gap:7px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="edKeyOn" style="accent-color:var(--accent)" onchange="edKeychainToggle(this.checked)"> Add keychain loop at the top</label>
+        <div style="margin-top:10px"><div class="range-row"><span>Loop inner diameter</span><span class="range-val" id="v-edkeydia">14 mm</span></div><input type="range" id="r-edkeydia" min="8" max="25" value="14" oninput="edKeyDiaParam(this.value)"></div>
+        <p style="font-size:12px;color:var(--muted);line-height:1.5;margin:8px 0 0">A torus loop fused into a small boss on top of the model — the ring's opening is the keychain hole. It's fused on, not boolean-cut, so it prints as one solid piece.</p>
+
+        <p class="label">Export working copy</p>
+        <button class="btn btn-primary" style="width:100%" onclick="edDownloadModel()">Download model (colors in 3MF / GLB) ↓</button>
+        <p id="edMeta" style="font-size:12px;color:var(--muted);line-height:1.5;margin:8px 0 0"></p>
+      </section>
+
       <!-- PRINT -->
       <section id="tab-print" class="tabpage">
         <p class="label">Material &amp; printer</p>
@@ -380,36 +524,78 @@ td{padding:7px 6px;border-bottom:1px solid var(--line)}
           <div><div style="font-size:13px;margin-bottom:6px">Accent / armor</div><div class="swatches" data-region="accent"></div></div>
           <div><div style="font-size:13px;margin-bottom:6px">Head / skin</div><div class="swatches" data-region="skin"></div></div>
         </div>
-        <p class="label">STL import</p>
+        <p class="label">Model import</p>
         <div id="stlDrop">
-          <b style="font-size:14px">Drop an STL file here</b>
-          <div style="margin-top:10px"><button class="btn" type="button" onclick="document.getElementById('stlFile').click()">Choose STL file…</button></div>
-          <input type="file" id="stlFile" accept=".stl,model/stl,application/octet-stream" style="display:none" onchange="if(this.files&&this.files[0])handleSTLFile(this.files[0])">
-          <p id="importMeta" style="font-size:12px;color:var(--muted);line-height:1.5;margin:10px 0 0;text-align:left">No STL imported.</p>
+          <b style="font-size:14px">Drop a model file here</b>
+          <div style="font-size:12px;color:var(--muted);margin-top:4px">STL · OBJ · glTF / GLB · PLY · 3MF · FBX</div>
+          <div style="margin-top:10px"><button class="btn" type="button" onclick="document.getElementById('stlFile').click()">Choose model file…</button></div>
+          <input type="file" id="stlFile" accept=".stl,.obj,.glb,.gltf,.ply,.3mf,.fbx,model/stl,model/obj,model/gltf-binary,model/gltf+json,application/octet-stream" style="display:none" onchange="if(this.files&&this.files[0])handleImportFile(this.files[0])">
+          <p id="importMeta" style="font-size:12px;color:var(--muted);line-height:1.5;margin:10px 0 0;text-align:left">No model imported.</p>
           <div id="importActions" style="display:none;flex-direction:column;gap:8px;margin-top:10px;text-align:left">
-            <button class="btn btn-primary" onclick="downloadSTL('imported')">Download STL — Imported model ↓</button>
+            <button class="btn btn-primary" onclick="downloadModel('imported')">Download — Imported model ↓</button>
             <div style="display:flex;gap:8px"><button class="btn" style="flex:1" id="importOverlayBtn" onclick="toggleImportOverlay()">Overlay on figure</button><button class="btn" style="flex:1" onclick="clearImported()">Remove import</button></div>
           </div>
         </div>
-        <p class="label">STL export</p>
+        <p class="label">Format</p>
+        <div class="seg" id="fmtSeg" role="group" aria-label="Export format">
+          <button class="on" onclick="setExportFmt(this,'stl')">STL</button>
+          <button onclick="setExportFmt(this,'obj')">OBJ</button>
+          <button onclick="setExportFmt(this,'glb')">GLB</button>
+          <button onclick="setExportFmt(this,'3mf')">3MF</button>
+        </div>
+        <p class="label">Export</p>
         <div style="background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px">
           <div style="display:flex;flex-direction:column;gap:8px">
-            <button class="btn btn-primary" onclick="downloadSTL('assembled')">Download STL — Assembled figure ↓</button>
-            <button class="btn" onclick="downloadSTL('skeleton')">Download STL — Skeleton only ↓</button>
-            <button class="btn" onclick="downloadSTL('shell')">Download STL — Shell only ↓</button>
-            <button class="btn" onclick="downloadSTL('parts')">Download STL — 17 parts, laid out ↓</button>
+            <button class="btn btn-primary" onclick="downloadModel('assembled')">Download — Assembled figure ↓</button>
+            <button class="btn" onclick="downloadModel('skeleton')">Download — Skeleton only ↓</button>
+            <button class="btn" onclick="downloadModel('shell')">Download — Shell only ↓</button>
+            <button class="btn" onclick="downloadModel('parts')">Download — 17 parts, laid out ↓</button>
           </div>
           <label style="display:flex;gap:7px;align-items:center;font-size:13px;margin-top:10px;cursor:pointer"><input type="checkbox" id="stlBalls" checked style="accent-color:var(--accent)"> Include joint balls &amp; socket collars</label>
           <p id="stlMeta" style="font-size:12px;color:var(--muted);line-height:1.5;margin:8px 0 0"></p>
         </div>
-        <p class="label">Per-joint STL</p>
+        <p class="label">Print prep</p>
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <label style="display:flex;gap:7px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="ppHollow" style="accent-color:var(--accent)" onchange="updatePrintPrep()"> Hollow</label>
+          <div><div class="range-row"><span>Wall</span><span class="range-val" id="v-wall">1.2 mm</span></div><input type="range" id="r-wall" min="6" max="30" value="12" oninput="prepWall(this.value)"></div>
+          <div style="display:flex;justify-content:space-between;font-size:13px"><span>Wall check</span><span class="badge ok" id="ppWallBadge">—</span></div>
+          <label style="display:flex;gap:7px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="ppOrient" style="accent-color:var(--accent)" onchange="updatePrintPrep()"> Auto-orient</label>
+          <div style="display:flex;justify-content:space-between;font-size:13px"><span>Orientation</span><b id="ppOrientVal">As modelled</b></div>
+          <label style="display:flex;gap:7px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="ppSupports" style="accent-color:var(--accent)" onchange="updatePrintPrep()"> Supports</label>
+          <div style="display:flex;gap:8px;align-items:center">
+            <select id="ppSupSpacing" onchange="updatePrintPrep()" style="flex:1;padding:9px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--ink)"><option value="14">Supports · 14 mm grid</option><option value="22" selected>Supports · 22 mm grid</option><option value="32">Supports · 32 mm grid</option></select>
+            <button class="btn" onclick="downloadSupports()">Supports ↓</button>
+          </div>
+          <div class="stat-grid">
+            <div class="stat"><b id="ppFilament">—</b><span>m filament</span></div>
+            <div class="stat"><b id="ppWeight">—</b><span>g</span></div>
+            <div class="stat"><b id="ppTime">—</b><span>est. print</span></div>
+          </div>
+        </div>
+        <p class="label">Per-joint</p>
         <button class="btn btn-primary" style="width:100%" onclick="downloadAllJoints()">Download all 16 joints — ZIP ↓</button>
         <div class="jgrid" id="jointGrid" style="margin-top:8px"></div>
+        <p class="label">Connectors &amp; joiners</p>
+        <button class="btn btn-primary" style="width:100%" onclick="downloadAllBosl()">Download all connectors — ZIP ↓</button>
+        <div class="jgrid" id="boslGrid" style="margin-top:8px"></div>
         <p class="label">Parts list</p>
         <div style="overflow:auto;border:1px solid var(--line);border-radius:9px"><table><thead><tr><th>Part</th><th>Joint</th><th>Size</th><th>Status</th></tr></thead><tbody id="partsBody"></tbody></table></div>
         <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
           <button class="btn" style="flex:1" onclick="downloadPlan()">Plan JSON</button>
           <button class="btn" style="flex:1" onclick="downloadCSV()">Parts CSV</button>
+        </div>
+        <p class="label">Project</p>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-primary" style="flex:1" onclick="saveProjectFile()">Save project ↓</button>
+            <button class="btn" style="flex:1" onclick="document.getElementById('projFile').click()">Load project ↑</button>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn" style="flex:1" onclick="saveProjectBrowser()">Save to browser</button>
+            <button class="btn" style="flex:1" onclick="loadProjectBrowser()">Load from browser</button>
+          </div>
+          <input type="file" id="projFile" accept=".json,application/json" style="display:none" onchange="if(this.files&&this.files[0])loadProjectFile(this.files[0])">
+          <p id="projMeta" style="font-size:12px;color:var(--muted);margin:0"></p>
         </div>
       </section>
     </div>
@@ -427,7 +613,28 @@ const JOINT_TYPES={
   swivel:{label:'Swivel'},
   barbell:{label:'Barbell'},
   ballhinge:{label:'Ball Hinge'},
+  snappin:{label:'Snap Pin + Socket'},
+  dovetail:{label:'Dovetail'},
+  halfjoiner:{label:'Half Joiner'},
+  fulljoiner:{label:'Full Joiner'},
+  rabbit:{label:'Rabbit Clip'},
+  rabbitdouble:{label:'Rabbit Clip — Double'},
+  hirth:{label:'Hirth Spline'},
+  magnetic:{label:'Magnetic Socket'},
+  threaded:{label:'Threaded Screw'},
+  bayonet:{label:'Bayonet Twist-Lock'},
+  slottab:{label:'Slot & Tab'},
+  frictionpeg:{label:'Friction Peg'},
+  hingepin:{label:'Hinge Pin'},
+  snapball:{label:'Snap Ball & Socket'},
+  universal:{label:'Universal Joint'},
 };
+const BOSL_TYPES=['snappin','dovetail','halfjoiner','fulljoiner','rabbit','rabbitdouble','hirth'];
+const CONN_TYPES=['snappin','dovetail','halfjoiner','fulljoiner','rabbit','rabbitdouble','hirth','magnetic','threaded','bayonet','slottab','frictionpeg','hingepin','snapball','universal'];
+const SNAP_PRESETS={tiny:{l:4,d:2.5,snap:0.25,nub:0.9,thick:0.8,preload:0.10},small:{l:6,d:3.2,snap:0.40,nub:1.2,thick:1.0,preload:0.16},medium:{l:8,d:4.6,snap:0.45,nub:1.5,thick:1.4,preload:0.20},standard:{l:10.8,d:7,snap:0.50,nub:1.8,thick:1.8,preload:0.20}};
+let boslGlobal={slop:0.20,chamfer:0.30};
+const BOSL_DEFAULTS={snapSize:'small',snapFixed:true,snapPointed:true,doveSlope:6,doveTaper:4,doveRound:false,doveEntry:6,joinAng:30,screw:3,rabComp:0.20,rabLock:false,rabDepth:5,hirthN:18,hirthTooth:60,hirthCone:20,hirthBase:2.5,magD:6,magSteel:true,bayLugs:3,tabT:2.0,pegTaper:1.5,pegLen:12,snapLip:0.35};
+function boslOf(j){if(!j.b)j.b={};const b=j.b;Object.keys(BOSL_DEFAULTS).forEach(k=>{if(b[k]===undefined)b[k]=BOSL_DEFAULTS[k]});return b}
 let joints=[
  {id:'neck',name:'Neck',type:'ballhinge',ball:5.0,clear:0.25,fric:60},
  {id:'chest',name:'Chest / Diaphragm',type:'barbell',ball:6.0,clear:0.30,fric:65},
@@ -573,7 +780,7 @@ function selectJoint(j){
   document.querySelectorAll('#typeGrid button').forEach(b=>b.classList.toggle('on',b.dataset.t===j.type));
   Object.values(jointMeshes).forEach(m=>{m.scale.setScalar(1); m.material.emissive.setHex(0x903000)});
   if(jointMeshes[j.id]){jointMeshes[j.id].scale.setScalar(1.7); jointMeshes[j.id].material.emissive.setHex(0xff5a1f)}
-  updateJointViz(); syncPoseSliders(); renderJointList();
+  updateJointViz(); syncPoseSliders(); renderJointList(); renderBoslControls();
 }
 const tg=document.getElementById('typeGrid');
 Object.entries(JOINT_TYPES).forEach(([k,v])=>{const b=document.createElement('button'); b.dataset.t=k; b.textContent=v.label; b.onclick=()=>{selectedJoint.type=k; selectJoint(selectedJoint)}; tg.appendChild(b)});
@@ -595,6 +802,86 @@ function updateJointViz(){
   document.getElementById('hudClear').textContent=`${j.clear.toFixed(2)} mm · ${badge}`;
   if(jointMeshes[j.id]) jointMeshes[j.id].scale.setScalar(1.4 + j.ball/8);
 }
+// ---------- BOSL2 joiner controls ----------
+function fmtBosl(key,v){if(key==='joinAng'||key==='hirthCone'||key==='hirthTooth'||key==='pegTaper')return (+v).toFixed(key==='pegTaper'?1:0)+'°';if(key==='doveTaper')return (+v).toFixed(1)+'°';if(key==='rabComp')return (+v).toFixed(2)+' mm';if(key==='rabDepth'||key==='hirthBase'||key==='pegLen'||key==='tabT')return (+v).toFixed(1)+' mm';if(key==='magD')return (+v).toFixed(0)+' mm ⌀';if(key==='snapLip')return Math.round(v*100)+'% lip';if(key==='doveEntry')return Math.round(v)+' mm';return ''+v}
+function boslParam(key,val){const b=boslOf(selectedJoint);b[key]=parseFloat(val);const el=document.getElementById('bv-'+key);if(el)el.textContent=fmtBosl(key,b[key])}
+function boslSet(key,val){boslOf(selectedJoint)[key]=val;renderBoslControls()}
+function boslToggle(key){const b=boslOf(selectedJoint);b[key]=!b[key];renderBoslControls()}
+function globalSlopParam(v){boslGlobal.slop=v/100;document.getElementById('gv-slop').textContent=boslGlobal.slop.toFixed(2)+' mm'}
+function globalChamParam(v){boslGlobal.chamfer=v/100;document.getElementById('gv-cham').textContent=boslGlobal.chamfer.toFixed(2)}
+function boslRow(label,key,min,max,step){const b=boslOf(selectedJoint);return `<div><div class="range-row"><span>${label}</span><span class="range-val" id="bv-${key}">${fmtBosl(key,b[key])}</span></div><input type="range" min="${min}" max="${max}" step="${step}" value="${b[key]}" oninput="boslParam('${key}',this.value)"></div>`}
+function boslSeg(items,cur,fn){return `<div class="scale-row">${items.map(it=>`<button class="${it[0]===cur?'on':''}" onclick="${fn}('${it[0]}')">${it[1]}</button>`).join('')}</div>`}
+function renderBoslControls(){
+  const el=document.getElementById('boslControls');if(!el)return;const j=selectedJoint,b=boslOf(j);
+  if(!CONN_TYPES.includes(j.type)){el.innerHTML='';return}
+  let h=`<p class="label">${JOINT_TYPES[j.type].label}</p><div style="display:flex;flex-direction:column;gap:12px">`;
+  if(j.type==='snappin'){const pr=SNAP_PRESETS[b.snapSize];
+    h+=`<div><div style="font-size:13px;margin-bottom:6px">Size</div>${boslSeg([['tiny','Tiny'],['small','Small'],['medium','Medium'],['standard','Standard']],b.snapSize,'boslSetSnap')}</div>`;
+    h+=`<div style="font-size:12px;color:var(--muted);font-family:'JetBrains Mono',monospace">L ${pr.l} · ⌀ ${pr.d} · snap ${pr.snap} · nub ${pr.nub} · wall ${pr.thick} · preload ${pr.preload}</div>`;
+    h+=`<div><div style="font-size:13px;margin-bottom:6px">Socket</div>${boslSeg([['fixed','Fixed'],['round','Round']],b.snapFixed?'fixed':'round','boslSetFixed')}</div>`;
+    h+=`<div style="display:flex;gap:16px;font-size:13px"><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" ${b.snapPointed?'checked':''} onchange="boslToggle('snapPointed')" style="accent-color:var(--accent)"> Pointed</label></div>`;
+  }
+  if(j.type==='dovetail'){
+    h+=boslRow('Slope','doveSlope',2,12,0.5);
+    h+=boslRow('Taper','doveTaper',0,8,0.5);
+    h+=boslRow('Entry slot','doveEntry',0,20,1);
+    h+=`<div style="display:flex;gap:16px;font-size:13px"><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" ${b.doveRound?'checked':''} onchange="boslToggle('doveRound')" style="accent-color:var(--accent)"> Round</label></div>`;
+  }
+  if(j.type==='halfjoiner'||j.type==='fulljoiner'){
+    h+=boslRow('Angle','joinAng',15,45,1);
+    h+=`<div><div style="font-size:13px;margin-bottom:6px">Screw hole</div>${boslSeg([['0','None'],['2','M2'],['2.5','M2.5'],['3','M3'],['4','M4']],String(b.screw),'boslSetScrew')}</div>`;
+  }
+  if(j.type==='rabbit'||j.type==='rabbitdouble'){
+    h+=boslRow('Compression','rabComp',0,0.6,0.05);
+    h+=boslRow('Depth','rabDepth',2,10,0.5);
+    h+=`<div style="display:flex;gap:16px;font-size:13px"><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" ${b.rabLock?'checked':''} onchange="boslToggle('rabLock')" style="accent-color:var(--accent)"> Locking flanges</label></div>`;
+  }
+  if(j.type==='hirth'){
+    h+=boslRow('Teeth','hirthN',6,36,2);
+    h+=boslRow('Tooth angle','hirthTooth',30,90,5);
+    h+=boslRow('Cone angle','hirthCone',-30,30,2);
+    h+=boslRow('Base','hirthBase',1,5,0.5);
+    h+=`<div><div style="font-size:13px;margin-bottom:6px">Screw hole</div>${boslSeg([['0','None'],['2','M2'],['2.5','M2.5'],['3','M3'],['4','M4']],String(b.screw),'boslSetScrew')}</div>`;
+  }
+  if(j.type==='magnetic'){
+    h+=`<div><div style="font-size:13px;margin-bottom:6px">Magnet size</div>${boslSeg([['3','⌀3'],['4','⌀4'],['5','⌀5'],['6','⌀6'],['8','⌀8'],['10','⌀10']],String(b.magD),'boslSetMag')}</div>`;
+    h+=`<div style="display:flex;gap:16px;font-size:13px"><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" ${b.magSteel?'checked':''} onchange="boslToggle('magSteel')" style="accent-color:var(--accent)"> Steel pin (plain plug if off)</label></div>`;
+    h+=`<div style="font-size:12px;color:var(--muted)">Recess is magnet ⌀ + 0.3 mm + $slop; drop the magnet in with a dab of glue.</div>`;
+  }
+  if(j.type==='threaded'){
+    h+=`<div><div style="font-size:13px;margin-bottom:6px">Screw size</div>${boslSeg([['2','M2'],['3','M3'],['4','M4'],['5','M5']],String(b.screw),'boslSetScrew')}</div>`;
+    h+=`<div style="font-size:12px;color:var(--muted)">Real helical thread ridge on the stud; the nut bore is screw ⌀ + $slop so it threads on by hand.</div>`;
+  }
+  if(j.type==='bayonet'){
+    h+=`<div><div style="font-size:13px;margin-bottom:6px">Lugs</div>${boslSeg([['2','2 lugs'],['3','3 lugs'],['4','4 lugs']],String(b.bayLugs),'boslSetLugs')}</div>`;
+    h+=`<div style="font-size:12px;color:var(--muted)">Push in through the open channels, twist ~40° to lock behind the socket ring.</div>`;
+  }
+  if(j.type==='slottab'){
+    h+=boslRow('Tab thickness','tabT',1.2,3.2,0.2);
+    h+=`<div style="font-size:12px;color:var(--muted)">Slot is tab thickness + 2 × $slop wide, walled on three sides.</div>`;
+  }
+  if(j.type==='frictionpeg'){
+    h+=boslRow('Taper','pegTaper',0,3,0.25);
+    h+=boslRow('Peg length','pegLen',6,24,1);
+    h+=`<div style="font-size:12px;color:var(--muted)">Socket bore = peg mid-⌀ + clearance + $slop; the taper wedges as it seats.</div>`;
+  }
+  if(j.type==='snapball'){
+    h+=boslRow('Socket lip','snapLip',0.15,0.6,0.05);
+    h+=`<div style="font-size:12px;color:var(--muted)">A lip ring inside the cup mouth grips the ball — higher lip = firmer snap, harder to print clean.</div>`;
+  }
+  if(j.type==='hingepin'){
+    h+=`<div style="font-size:12px;color:var(--muted)">Two cheeks, one centre knuckle and a loose pin with head caps. Pin ⌀ follows the ball size; bore adds clearance + $slop.</div>`;
+  }
+  if(j.type==='universal'){
+    h+=`<div style="font-size:12px;color:var(--muted)">Two yokes on a centre cross — bends on two axes. Cross pin ⌀ and yoke size follow the ball size.</div>`;
+  }
+  h+='</div>';el.innerHTML=h;
+}
+function boslSetSnap(v){boslOf(selectedJoint).snapSize=v;renderBoslControls()}
+function boslSetFixed(v){boslOf(selectedJoint).snapFixed=(v==='fixed');renderBoslControls()}
+function boslSetScrew(v){boslOf(selectedJoint).screw=parseFloat(v);renderBoslControls()}
+function boslSetMag(v){boslOf(selectedJoint).magD=parseFloat(v);renderBoslControls()}
+function boslSetLugs(v){boslOf(selectedJoint).bayLugs=parseInt(v);renderBoslControls()}
 function renderROM(){
   const el=document.getElementById('romList'); if(!el) return; el.innerHTML=joints.slice(0,6).map(j=>`<div style="display:flex;justify-content:space-between"><span>${j.name}</span><b style="color:${clearColor(j.clear)}">${JOINT_TYPES[j.type].label}</b></div>`).join('');
 }
@@ -619,7 +906,7 @@ function randomPose(){['shL','shR','elL','elR','hipL','hipR','kneeL','kneeR','ne
 // figure / scale / props
 function applyTemplate(t){chooseFigure(); currentTemplate=t.id; propChange('head',t.head*100,true); propChange('shoulder',t.shoulder*100,true); propChange('bulk',t.bulk*100,true); if(t.id==='bulk'){joints.forEach(j=>j.ball=Math.min(10,j.ball*1.2))} document.getElementById('hudTitle').textContent=t.name+' — T-Pose'; selectJoint(selectedJoint)}
 function propChange(kind,val,quiet){const f=val/100; if(kind==='head'){figure.headMesh.scale.set(f,1.15*f,f); document.getElementById('v-head').textContent=f.toFixed(2)+'×'} if(kind==='shoulder'){figure.chestMesh.scale.x=f; figure.shL.position.x=0.38*f; figure.shR.position.x=-0.38*f; document.getElementById('v-shoulder').textContent=f.toFixed(2)+'×'} if(kind==='bulk'){partMeshes.forEach(m=>{if(m.geometry.type==='CylinderGeometry'||m.geometry.type==='BoxGeometry') m.scale.x=m.scale.z=f}); document.getElementById('v-bulk').textContent=f.toFixed(2)+'×'}}
-function setScale(mm){const prevScale=currentScale; currentScale=+mm; const s=mm/150; figure.root.scale.setScalar(s*0.95); if(typeof sculptKind!=='undefined'&&sculptKind==='shell'&&sculptMesh&&prevScale!==currentScale){const r=currentScale/prevScale; sculptMesh.geometry.scale(r,r,r); sculptMesh.geometry.computeBoundingSphere(); weldCache=null; refreshSculptUI()} document.getElementById('hudHeight').textContent=(+mm).toFixed(1)+' mm'; document.getElementById('statHeight').textContent=mm; document.getElementById('scaleSel').value=String(mm); renderParts(); updatePrintScore(); if(typeof importedSTL!=='undefined'&&importedSTL){renderImportedMeta(); showImportedMesh()}}
+function setScale(mm){const prevScale=currentScale; currentScale=+mm; if(typeof ed!=='undefined')ed.stale=true; const s=mm/150; figure.root.scale.setScalar(s*0.95); if(typeof sculptKind!=='undefined'&&sculptKind==='shell'&&sculptMesh&&prevScale!==currentScale){const r=currentScale/prevScale; sculptMesh.geometry.scale(r,r,r); sculptMesh.geometry.computeBoundingSphere(); weldCache=null; refreshSculptUI()} document.getElementById('hudHeight').textContent=(+mm).toFixed(1)+' mm'; document.getElementById('statHeight').textContent=mm; document.getElementById('scaleSel').value=String(mm); renderParts(); updatePrintScore(); if(typeof importedSTL!=='undefined'&&importedSTL){renderImportedMeta(); showImportedMesh()}}
 function quickScale(mm,btn){document.querySelectorAll('#scaleRow button').forEach(b=>b.classList.remove('on')); btn.classList.add('on'); setScale(mm)}
 function setExploded(v){document.getElementById('expVal').textContent=v+'%'; const f=v/100; const off={chest:0.25,neck:0.5,head:0.7}; // simple: lift chest/head, spread arms/legs via home positions
   figure.chest.position.y=figure.chest.userData.home.y+f*0.28; figure.neck.position.y=figure.neck.userData.home.y+f*0.22; figure.head.position.y=figure.head.userData.home.y+f*0.18;
@@ -627,24 +914,24 @@ function setExploded(v){document.getElementById('expVal').textContent=v+'%'; con
   figure.hipL.position.x=figure.hipL.userData.home.x+f*0.12; figure.hipR.position.x=figure.hipR.userData.home.x-f*0.12;
 }
 // tools / views / tabs
-function setTool(btn,tool){document.querySelectorAll('.rail button').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); document.getElementById('statusMode').textContent=tool[0].toUpperCase()+tool.slice(1); if(tool==='joint') switchTabByName('joints'); if(tool==='pose') switchTabByName('pose'); if(tool==='paint'||tool==='split') switchTabByName('print'); if(tool==='select') switchTabByName('figure')}
+function setTool(btn,tool){document.querySelectorAll('.rail button').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); document.getElementById('statusMode').textContent=tool[0].toUpperCase()+tool.slice(1); if(tool==='joint') switchTabByName('joints'); if(tool==='pose') switchTabByName('pose'); if(tool==='paint') switchTabByName('print'); if(tool==='split') switchTabByName('cut'); if(tool==='select') switchTabByName('figure')}
 function switchTab(btn,name){document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('on')); btn.classList.add('on'); document.querySelectorAll('.tabpage').forEach(p=>p.classList.remove('on')); document.getElementById('tab-'+name).classList.add('on'); onTabShown(name)}
 function switchTabByName(name){document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.textContent.toLowerCase().includes(name.slice(0,4)))); document.querySelectorAll('.tabpage').forEach(p=>p.classList.remove('on')); document.getElementById('tab-'+name).classList.add('on'); onTabShown(name)}
 document.querySelectorAll('.top-nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.top-nav button').forEach(x=>x.classList.remove('active')); b.classList.add('active'); document.getElementById('statusMode').textContent=b.textContent; if(b.dataset.mode==='joint')switchTabByName('joints'); if(b.dataset.mode==='print')switchTabByName('print'); if(b.dataset.mode==='pose')switchTabByName('pose'); if(b.dataset.mode==='sculpt')switchTabByName('sculpt'); if(b.dataset.mode==='mesh')switchTabByName('mesh')});
 function setView(btn,view){document.querySelectorAll('.seg button').forEach(b=>b.classList.remove('on')); btn.classList.add('on'); if(!camera||!controls)return; if(view==='front')camera.position.set(0,1.5,5.4); if(view==='side')camera.position.set(5.4,1.5,0); if(view==='top')camera.position.set(0,6,0.01); if(view==='orbit')camera.position.set(3.2,2.2,5.2); controls.target.set(0,1.45,0)}
 function toggleJoints(on){Object.values(jointMeshes).forEach(m=>m.visible=on)}
 function toggleWireframe(){wire=!wire; Object.values(mats).forEach(m=>m.wireframe=wire)}
-function resetAll(){applyPose('tpose'); setExploded(0); document.querySelector('input[oninput^="setExploded"]').value=0; setScale(150); clearImported(); figureChosen=false; if(figure.root) figure.root.visible=false; const fs=document.querySelector('#fallback svg'); if(fs) fs.style.display='none'; document.querySelectorAll('.temp').forEach(x=>x.classList.remove('on')); showStart()}
+function resetAll(){applyPose('tpose'); setExploded(0); document.querySelector('input[oninput^="setExploded"]').value=0; setScale(150); clearImported(); if(typeof edResetState==='function')edResetState(); figureChosen=false; if(figure.root) figure.root.visible=false; const fs=document.querySelector('#fallback svg'); if(fs) fs.style.display='none'; document.querySelectorAll('.temp').forEach(x=>x.classList.remove('on')); showStart()}
 // paint
 const palettes={body:[0x2f6fde,0x111827,0xb91c1c,0x15803d,0x7c3aed,0xeab308,0xf8fafc,0x0f766e],accent:[0xff5a1f,0xfacc15,0x111827,0xf8fafc,0xdc2626,0x2563eb,0x94a3b8,0x78350f],skin:[0xe8b48c,0xc68642,0x8d5524,0xf1c27d,0xffdbac,0x6b7280,0x22c55e,0x94a3b8]};
 Object.entries(palettes).forEach(([region,colors])=>{const wrapEl=document.querySelector(`.swatches[data-region="${region}"]`); colors.forEach((c,i)=>{const b=document.createElement('button'); b.className='swatch'+(i===0?' on':''); b.style.background='#'+c.toString(16).padStart(6,'0'); b.onclick=()=>{wrapEl.querySelectorAll('.swatch').forEach(x=>x.classList.remove('on')); b.classList.add('on'); mats[region].color.setHex(c)}; wrapEl.appendChild(b)})});
 // parts
 const partsData=[['Head','Ball Hinge','42 mm'],['Torso — Upper','Barbell','54 mm'],['Torso — Lower','Swivel','38 mm'],['Pelvis','—','30 mm'],['Upper Arm ×2','Ball','44 mm'],['Forearm ×2','Double Hinge','40 mm'],['Hand ×2','Ball Hinge','18 mm'],['Thigh ×2','Ball','50 mm'],['Shin ×2','Double Hinge','48 mm'],['Foot ×2','Ball Hinge','30 mm']];
 function renderParts(){const tb=document.getElementById('partsBody'); const f=currentScale/150; tb.innerHTML=partsData.map(p=>{const size=Math.round(parseInt(p[2])*f); const j=joints.find(x=>p[1].toLowerCase().includes(x.type))||joints[0]; const ok=j.clear>=0.18&&j.clear<=0.45; return `<tr><td><b>${p[0]}</b></td><td>${p[1]}</td><td>${size} mm</td><td><span class="badge ${ok?'ok':'warn'}">${ok?'Ready':'Check'}</span></td></tr>`}).join('')}
-function updatePrintScore(){const bad=joints.filter(j=>j.clear<0.18||j.clear>0.5).length; const score=Math.max(62,98-bad*9); document.getElementById('statScore').textContent=score; document.getElementById('polyCount').textContent=(4820+joints.length*40).toLocaleString(); renderParts()}
+function updatePrintScore(){const bad=joints.filter(j=>j.clear<0.18||j.clear>0.5).length; const score=Math.max(62,98-bad*9); document.getElementById('statScore').textContent=score; document.getElementById('polyCount').textContent=(4820+joints.length*40).toLocaleString(); renderParts(); if(typeof updatePrintPrep==='function')updatePrintPrep()}
 function downloadBlob(name,content,type='text/plain'){const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([content],{type})); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
-function downloadPlan(){const plan={figure:templates.find(t=>t.id===currentTemplate)?.name||'Hero Blank',scale_mm:currentScale,material:document.getElementById('matSel').value,joints:joints.map(j=>({name:j.name,type:JOINT_TYPES[j.type].label,ball_mm:j.ball,clearance_mm:j.clear,friction_pct:j.fric})),exported:new Date().toISOString(),note:'FigureLab print plan'}; downloadBlob('figurelab-print-plan.json',JSON.stringify(plan,null,2),'application/json')}
-function downloadCSV(){const rows=[['Part','Joint','Ball mm','Clearance mm'],...joints.map(j=>[j.name,JOINT_TYPES[j.type].label,j.ball,j.clear])]; downloadBlob('figurelab-parts.csv',rows.map(r=>r.join(',')).join('\n'),'text/csv')}
+function downloadPlan(){const plan={figure:templates.find(t=>t.id===currentTemplate)?.name||'Hero Blank',scale_mm:currentScale,material:document.getElementById('matSel').value,slop_mm:boslGlobal.slop,chamfer:boslGlobal.chamfer,joints:joints.map(j=>({name:j.name,type:JOINT_TYPES[j.type].label,ball_mm:j.ball,clearance_mm:j.clear,friction_pct:j.fric,bosl:j.b||null})),exported:new Date().toISOString(),note:'SkellerSheller print plan'}; downloadBlob('skellersheller-print-plan.json',JSON.stringify(plan,null,2),'application/json')}
+function downloadCSV(){const rows=[['Part','Joint','Ball mm','Clearance mm'],...joints.map(j=>[j.name,JOINT_TYPES[j.type].label,j.ball,j.clear])]; downloadBlob('skellersheller-parts.csv',rows.map(r=>r.join(',')).join('\n'),'text/csv')}
 // ---------- Real STL export (binary, millimetres, Z-up) ----------
 function triN(a,b,c){const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;const l=Math.hypot(nx,ny,nz)||1;return [nx/l,ny/l,nz/l]}
 function pushTri(t,a,b,c){if(a&&b&&c)t.push([a,b,c])}
@@ -724,25 +1011,224 @@ function chooseFigure(){figureChosen=true; if(figure.root) figure.root.visible=t
 // ---------- STL import (binary or ASCII, parsed in-browser) ----------
 let importedSTL=null,importedMesh=null,importOverlay=false;
 function parseSTLBuffer(buf){const dv=new DataView(buf);let tris=[],format='ascii',binCount=0,isBinary=false;if(buf.byteLength>=84){binCount=dv.getUint32(80,true);if(binCount>0&&84+binCount*50===buf.byteLength)isBinary=true}if(isBinary){format='binary';for(let i=0;i<binCount;i++){const o=84+i*50+12,vs=[];for(let k=0;k<3;k++)vs.push([dv.getFloat32(o+k*12,true),dv.getFloat32(o+k*12+4,true),dv.getFloat32(o+k*12+8,true)]);if(vs.every(v=>v.every(Number.isFinite)))tris.push(vs)}}else{const text=new TextDecoder().decode(buf);if(!/facet/i.test(text))throw new Error('no facets found — not an STL?');const verts=[],re=/vertex\s+([^\s]+)\s+([^\s]+)\s+([^\s]+)/g;let m;while((m=re.exec(text))!==null){const v=[parseFloat(m[1]),parseFloat(m[2]),parseFloat(m[3])];if(v.every(Number.isFinite))verts.push(v)}for(let i=0;i+2<verts.length;i+=3)tris.push([verts[i],verts[i+1],verts[i+2]])}if(!tris.length)throw new Error('no triangles found');const mn=[1e30,1e30,1e30],mx=[-1e30,-1e30,-1e30];tris.forEach(tr=>tr.forEach(v=>{for(let a=0;a<3;a++){mn[a]=Math.min(mn[a],v[a]);mx[a]=Math.max(mx[a],v[a])}}));const dims={w:mx[0]-mn[0],d:mx[1]-mn[1],h:mx[2]-mn[2]};if(!(dims.h>0)){dims.h=dims.d}return{name:'model.stl',format,tris,min:mn,max:mx,dims}}
-function renderImportedMeta(){const el=document.getElementById('importMeta'),act=document.getElementById('importActions');if(!importedSTL){if(el)el.textContent='No STL imported.';if(act)act.style.display='none';return}const d=importedSTL.dims,sc=currentScale/(d.h||1);if(el)el.innerHTML=`<b style="color:var(--ink)">${importedSTL.name}</b> — ${importedSTL.format} STL · ${importedSTL.tris.length.toLocaleString()} triangles<br>${d.w.toFixed(1)} × ${d.d.toFixed(1)} × ${d.h.toFixed(1)} mm → ${currentScale} mm tall`;if(act)act.style.display='flex';window.__importedSTLInfo={name:importedSTL.name,format:importedSTL.format,triangles:importedSTL.tris.length,dims:{...d},scaledHeight:currentScale,scale:sc}}
+function escHtml(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function renderImportedMeta(){const el=document.getElementById('importMeta'),act=document.getElementById('importActions');if(!importedSTL){if(el)el.textContent='No model imported.';if(act)act.style.display='none';return}const d=importedSTL.dims,sc=currentScale/(d.h||1);if(el)el.innerHTML=`<b style="color:var(--ink)">${escHtml(importedSTL.name)}</b> — ${escHtml(importedSTL.fmtLabel||(importedSTL.format+' STL'))} · ${importedSTL.tris.length.toLocaleString()} triangles<br>${d.w.toFixed(1)} × ${d.d.toFixed(1)} × ${d.h.toFixed(1)} mm → ${currentScale} mm tall`;if(act)act.style.display='flex';window.__importedSTLInfo={name:importedSTL.name,format:importedSTL.format,triangles:importedSTL.tris.length,dims:{...d},scaledHeight:currentScale,scale:sc}}
 function showImportedMesh(){if(!importedSTL)return;if(typeof THREE==='undefined'||!scene||!figure.root||!figure.root.traverse)return;try{const box=new THREE.Box3().setFromObject(figure.root),size=new THREE.Vector3();box.getSize(size);const sceneH=size.y||2.9,sceneW=size.x||1,k=sceneH/(importedSTL.dims.h||1),cx=(importedSTL.min[0]+importedSTL.max[0])/2,cy=(importedSTL.min[1]+importedSTL.max[1])/2,minZ=importedSTL.min[2];importedSTL.view={k:k,cx:cx,cy:cy,minZ:minZ};const pos=new Float32Array(importedSTL.tris.length*9);importedSTL.tris.forEach((tr,i)=>{tr.forEach((v,k2)=>{const o=i*9+k2*3;pos[o]=(v[0]-cx)*k;pos[o+1]=(v[2]-minZ)*k;pos[o+2]=-(v[1]-cy)*k})});if(importedMesh){scene.remove(importedMesh);importedMesh.geometry.dispose()}const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.computeVertexNormals();importedMesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0x22c5a0,roughness:0.55,metalness:0.05,flatShading:true,side:THREE.DoubleSide}));if(typeof sculptKind!=='undefined'&&sculptKind==='import'){sculptMesh=importedMesh;weldCache=null;refreshSculptUI()}const impW=importedSTL.dims.w*k;importedMesh.position.y=box.min.y;importedMesh.position.x=(importOverlay||!figureChosen)?0:(sceneW/2+impW/2+0.35);scene.add(importedMesh)}catch(e){/* viewport unavailable (2D fallback) — import data + re-export still work */}}
-function handleSTLFile(file){if(!file)return;const done=buf=>{try{if(typeof sculptKind!=='undefined'&&sculptKind==='import'){sculptMesh=null;sculptKind=null;undoStack=[];redoStack=[];weldCache=null}const parsed=parseSTLBuffer(buf);parsed.name=file.name||'model.stl';importedSTL=parsed;renderImportedMeta();showImportedMesh();dismissStart();switchTabByName('print')}catch(err){const el=document.getElementById('importMeta');if(el)el.textContent='Could not parse that STL: '+(err&&err.message?err.message:err)}};if(file.arrayBuffer){file.arrayBuffer().then(done).catch(()=>{const r=new FileReader();r.onload=()=>done(r.result);r.readAsArrayBuffer(file)})}else{const r=new FileReader();r.onload=()=>done(r.result);r.readAsArrayBuffer(file)}}
-function clearImported(){importedSTL=null;window.__importedSTLInfo=null;if(typeof sculptKind!=='undefined'&&sculptKind==='import'){sculptMesh=null;sculptKind=null;undoStack=[];redoStack=[];weldCache=null}if(importedMesh&&typeof THREE!=='undefined'&&scene){scene.remove(importedMesh);importedMesh.geometry.dispose();importedMesh=null}const fi=document.getElementById('stlFile');if(fi)fi.value='';renderImportedMeta();if(!figureChosen)showStart()}
+function resetImportSculpt(){if(typeof sculptKind!=='undefined'&&sculptKind==='import'){sculptMesh=null;sculptKind=null;undoStack=[];redoStack=[];weldCache=null}}
+function importFail(msg){const el=document.getElementById('importMeta');if(el)el.textContent=msg;switchTabByName('print')}
+function finishImport(parsed){importedSTL=parsed;renderImportedMeta();showImportedMesh();dismissStart();switchTabByName('print')}
+function finalizeImport(rawTris,name,fmtLabel,yUp){
+  if(!rawTris||!rawTris.length)throw new Error('no triangles found in that file');
+  const tris=rawTris.map(tr=>tr.map(v=>yUp?[v[0],-v[2],v[1]]:[v[0],v[1],v[2]])).filter(tr=>tr.every(v=>v.every(Number.isFinite)));
+  if(!tris.length)throw new Error('no usable triangles found in that file');
+  const mn=[1e30,1e30,1e30],mx=[-1e30,-1e30,-1e30];tris.forEach(tr=>tr.forEach(v=>{for(let a=0;a<3;a++){mn[a]=Math.min(mn[a],v[a]);mx[a]=Math.max(mx[a],v[a])}}));
+  const dims={w:mx[0]-mn[0],d:mx[1]-mn[1],h:mx[2]-mn[2]};if(!(dims.h>0))dims.h=Math.max(dims.d,dims.w);
+  return {name:name,format:fmtLabel,fmtLabel:fmtLabel,tris:tris,min:mn,max:mx,dims:dims};
+}
+function trisFromObject3D(root){
+  const out=[];if(!root||!root.traverse)return out;root.updateMatrixWorld(true);const v=new THREE.Vector3();
+  root.traverse(o=>{if(!o.isMesh)return;const g=o.geometry;if(!g||!g.attributes||!g.attributes.position)return;const pos=g.attributes.position,idx=g.index;const get=i=>{v.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld);return [v.x,v.y,v.z]};if(idx){for(let i=0;i+2<idx.count;i+=3)out.push([get(idx.getX(i)),get(idx.getX(i+1)),get(idx.getX(i+2))])}else{for(let i=0;i+2<pos.count;i+=3)out.push([get(i),get(i+1),get(i+2)])}});
+  return out;
+}
+function trisFromGeometryRaw(g){
+  if(!g||!g.attributes||!g.attributes.position)return [];const pos=g.attributes.position,idx=g.index,out=[];const get=i=>[pos.getX(i),pos.getY(i),pos.getZ(i)];
+  if(idx){for(let i=0;i+2<idx.count;i+=3)out.push([get(idx.getX(i)),get(idx.getX(i+1)),get(idx.getX(i+2))])}else{for(let i=0;i+2<pos.count;i+=3)out.push([get(i),get(i+1),get(i+2)])}
+  return out;
+}
+function parseOBJText(text){if(typeof THREE==='undefined'||!THREE.OBJLoader)throw new Error('OBJ loader unavailable');return trisFromObject3D(new THREE.OBJLoader().parse(text))}
+function parsePLYBuffer(buf){if(typeof THREE==='undefined'||!THREE.PLYLoader)throw new Error('PLY loader unavailable');return trisFromGeometryRaw(new THREE.PLYLoader().parse(buf))}
+function parseGLTFBuffer(buf){return new Promise((res,rej)=>{if(typeof THREE==='undefined'||!THREE.GLTFLoader){rej(new Error('glTF loader unavailable'));return}try{new THREE.GLTFLoader().parse(buf,'',g=>{try{res(trisFromObject3D(g.scene))}catch(e){rej(e)}},err=>rej(err&&err.message?new Error(err.message):new Error('glTF parse failed')))}catch(e){rej(e)}})}
+function parseFBXBuffer(buf){
+  if(typeof THREE!=='undefined'&&THREE.FBXLoader){try{const tris=trisFromObject3D(new THREE.FBXLoader().parse(buf,''));if(tris.length)return Promise.resolve(tris)}catch(e){/* fall through to ASCII parser */}}
+  const head=new TextDecoder().decode(buf.slice(0,64));
+  if(/Kaydara FBX Binary/.test(head))return Promise.reject(new Error('binary FBX could not be read — try an ASCII FBX export'));
+  return Promise.resolve(parseFBXAscii(new TextDecoder().decode(buf)));
+}
+function parseFBXAscii(text){
+  if(!/Vertices\s*:/.test(text))throw new Error('no Vertices array found — not an FBX mesh?');
+  const grab=(label,from)=>{const i=text.indexOf(label,from);if(i<0)return null;const a=text.indexOf('a:',i);if(a<0)return null;const b=text.indexOf('}',a);const raw=text.slice(a+2,b<0?undefined:b);const nums=raw.split(',').map(s=>parseFloat(s)).filter(Number.isFinite);return {nums:nums,end:(b<0?from: b)}};
+  const tris=[];let cursor=0,guard=0;
+  while(guard++<64){const V=grab('Vertices:',cursor);if(!V)break;const P=grab('PolygonVertexIndex:',V.end);if(!P)break;cursor=P.end;const vs=[];for(let i=0;i+2<V.nums.length;i+=3)vs.push([V.nums[i],V.nums[i+1],V.nums[i+2]]);let poly=[];const flush=()=>{if(poly.length>=3)for(let k=1;k+1<poly.length;k++)tris.push([vs[poly[0]],vs[poly[k]],vs[poly[k+1]]]);poly=[]};P.nums.forEach(n=>{if(n<0){poly.push(-n-1);flush()}else poly.push(n)});flush()}
+  if(!tris.length)throw new Error('no triangles found in that FBX');
+  return tris;
+}
+function elsByLocal(root,name){return Array.prototype.filter.call(root.getElementsByTagName('*'),e=>e.localName===name)}
+async function parse3MFBuffer(buf){
+  if(typeof JSZip==='undefined')throw new Error('3MF reader unavailable (JSZip not loaded)');
+  const zip=await JSZip.loadAsync(buf);
+  let modelFile=null;zip.forEach((path,f)=>{if(!modelFile&&/\.model$/i.test(path))modelFile=f});
+  if(!modelFile)throw new Error('no .model part found in that 3MF');
+  const xml=new DOMParser().parseFromString(await modelFile.async('string'),'text/xml');
+  if(xml.getElementsByTagName('parsererror').length)throw new Error('could not parse the 3MF model XML');
+  const objects={};
+  elsByLocal(xml,'object').forEach(ob=>{
+    const id=ob.getAttribute('id');const rec={verts:[],tris:[],comps:[]};
+    elsByLocal(ob,'vertex').forEach(vx=>rec.verts.push([parseFloat(vx.getAttribute('x'))||0,parseFloat(vx.getAttribute('y'))||0,parseFloat(vx.getAttribute('z'))||0]));
+    elsByLocal(ob,'triangle').forEach(tr=>rec.tris.push([+tr.getAttribute('v1'),+tr.getAttribute('v2'),+tr.getAttribute('v3')]));
+    elsByLocal(ob,'component').forEach(c=>rec.comps.push({id:c.getAttribute('objectid'),m:parse3MFTransform(c.getAttribute('transform'))}));
+    objects[id]=rec;
+  });
+  const applyM=(m,p)=>m?[p[0]*m[0]+p[1]*m[3]+p[2]*m[6]+m[9],p[0]*m[1]+p[1]*m[4]+p[2]*m[7]+m[10],p[0]*m[2]+p[1]*m[5]+p[2]*m[8]+m[11]]:p;
+  const mulM=(A,B)=>{if(!A)return B;if(!B)return A;const o=new Array(12);for(let r=0;r<3;r++)for(let c=0;c<3;c++)o[r*3+c]=A[r*3+0]*B[0*3+c]+A[r*3+1]*B[1*3+c]+A[r*3+2]*B[2*3+c];for(let c=0;c<3;c++)o[9+c]=A[9]*B[0*3+c]+A[10]*B[1*3+c]+A[11]*B[2*3+c]+B[9+c];return o};
+  const out=[];const emit=(id,m,depth)=>{const rec=objects[id];if(!rec||depth>8)return;rec.tris.forEach(ix=>{if(rec.verts[ix[0]]&&rec.verts[ix[1]]&&rec.verts[ix[2]])out.push(ix.map(i=>applyM(m,rec.verts[i])))});rec.comps.forEach(c=>emit(c.id,mulM(c.m,m),depth+1))};
+  const items=elsByLocal(xml,'item');
+  if(items.length)items.forEach(it=>emit(it.getAttribute('objectid'),parse3MFTransform(it.getAttribute('transform')),0));
+  else Object.keys(objects).forEach(id=>emit(id,null,0));
+  return out;
+}
+function parse3MFTransform(s){if(!s)return null;const n=s.trim().split(/\s+/).map(parseFloat);return n.length===12&&n.every(Number.isFinite)?n:null}
+const IMPORT_EXTS=['stl','obj','glb','gltf','ply','3mf','fbx'];
+function handleImportFile(file){
+  if(!file)return;
+  const name=file.name||'model';
+  const ext=(name.split('.').pop()||'').toLowerCase();
+  if(!IMPORT_EXTS.includes(ext)){importFail('Unsupported format ".'+ext+'" — import an STL, OBJ, glTF / GLB, PLY, 3MF or FBX file.');const fi=document.getElementById('stlFile');if(fi)fi.value='';return}
+  const done=buf=>{
+    resetImportSculpt();
+    const fail=err=>importFail('Could not parse that '+ext.toUpperCase()+': '+(err&&err.message?err.message:err));
+    try{
+      if(ext==='stl'){const parsed=parseSTLBuffer(buf);parsed.name=name;parsed.fmtLabel='STL · '+parsed.format;finishImport(parsed)}
+      else if(ext==='obj'){finishImport(finalizeImport(parseOBJText(new TextDecoder().decode(buf)),name,'OBJ',true))}
+      else if(ext==='ply'){finishImport(finalizeImport(parsePLYBuffer(buf),name,'PLY',true))}
+      else if(ext==='glb'||ext==='gltf'){parseGLTFBuffer(buf).then(tris=>finishImport(finalizeImport(tris,name,ext==='glb'?'GLB':'glTF',true))).catch(fail)}
+      else if(ext==='fbx'){parseFBXBuffer(buf).then(tris=>finishImport(finalizeImport(tris,name,'FBX',true))).catch(fail)}
+      else if(ext==='3mf'){parse3MFBuffer(buf).then(tris=>finishImport(finalizeImport(tris,name,'3MF',false))).catch(fail)}
+    }catch(err){fail(err)}
+  };
+  if(file.arrayBuffer){file.arrayBuffer().then(done).catch(()=>{const r=new FileReader();r.onload=()=>done(r.result);r.readAsArrayBuffer(file)})}else{const r=new FileReader();r.onload=()=>done(r.result);r.readAsArrayBuffer(file)}
+}
+function handleSTLFile(file){handleImportFile(file)}
+window.__importInfo=function(){return window.__importedSTLInfo||null};
+window.__importParsers={finalizeImport:finalizeImport,parseFBXAscii:parseFBXAscii};
+function clearImported(){importedSTL=null;window.__importedSTLInfo=null;if(typeof ed!=='undefined')ed.stale=true;if(typeof sculptKind!=='undefined'&&sculptKind==='import'){sculptMesh=null;sculptKind=null;undoStack=[];redoStack=[];weldCache=null}if(importedMesh&&typeof THREE!=='undefined'&&scene){scene.remove(importedMesh);importedMesh.geometry.dispose();importedMesh=null}const fi=document.getElementById('stlFile');if(fi)fi.value='';renderImportedMeta();if(!figureChosen)showStart()}
 function toggleImportOverlay(){importOverlay=!importOverlay;const b=document.getElementById('importOverlayBtn');if(b)b.textContent=importOverlay?'Show side-by-side':'Overlay on figure';showImportedMesh()}
 function importedTris(){if(!importedSTL)return[];const sc=currentScale/(importedSTL.dims.h||1),cx=(importedSTL.min[0]+importedSTL.max[0])/2,cy=(importedSTL.min[1]+importedSTL.max[1])/2,minZ=importedSTL.min[2];return importedSTL.tris.map(tr=>tr.map(v=>[(v[0]-cx)*sc,(v[1]-cy)*sc,(v[2]-minZ)*sc]))}
-function downloadSTL(kind){
-  const meta=document.getElementById('stlMeta');
-  if(kind==='imported'&&!importedSTL){const im=document.getElementById('importMeta');if(im)im.textContent='Import an STL first.';switchTabByName('print');return}
-  let tris,name,note='';
-  if(kind==='parts'){tris=partsTris();name=`figurelab-parts-${currentScale}mm.stl`;note=' 17 separate parts on one plate; socket bores = ball + 2× clearance.'}
-  else if(kind==='skeleton'){tris=skeletonTris();name=`figurelab-skeleton-${currentScale}mm.stl`;note=' Skeleton only — joint balls at the ⌀ set in the Joints tab, joined by bone rods, plus skull & pelvis cores. No outer shell.'}
-  else if(kind==='shell'){tris=shellTris();name=`figurelab-shell-${currentScale}mm.stl`;note=' Shell only — outer figure volumes with socket collars; bores = ball + 2× clearance. No skeleton inside.'}
-  else if(kind==='imported'){tris=importedTris();const base=(importedSTL.name||'model').replace(/\.stl$/i,'').replace(/[^\w-]+/g,'-').replace(/^-+|-+$/g,'')||'model';name=`${base}-scaled-${currentScale}mm.stl`;note=` Imported model re-export — centred, grounded, scaled to ${currentScale} mm tall from ${importedSTL.dims.h.toFixed(1)} mm.`}
-  else{tris=assembledTris();name=`figurelab-figure-${currentScale}mm.stl`;note=' Current pose & proportions baked in (skeleton + shell combined).'}
-  const blob=stlBlob(tris);
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
-  if(meta)meta.innerHTML=`<b style="color:var(--ink)">${name}</b> — ${tris.length.toLocaleString()} triangles · ${(blob.size/1024).toFixed(0)} KB · ${currentScale} mm · binary STL, Z-up.`;
+// ---------- Multi-format export (STL / OBJ / GLB / 3MF) ----------
+let exportFmt='stl';
+function setExportFmt(btn,fmt){exportFmt=fmt;document.querySelectorAll('#fmtSeg button').forEach(b=>b.classList.toggle('on',b===btn))}
+function trisBBox(tris){const mn=[1e30,1e30,1e30],mx=[-1e30,-1e30,-1e30];tris.forEach(tr=>tr.forEach(v=>{for(let a=0;a<3;a++){mn[a]=Math.min(mn[a],v[a]);mx[a]=Math.max(mx[a],v[a])}}));return{min:mn,max:mx,w:mx[0]-mn[0],d:mx[1]-mn[1],h:mx[2]-mn[2]}}
+function trisVolume(tris){let v=0;tris.forEach(t=>{const a=t[0],b=t[1],c=t[2];v+=(a[0]*(b[1]*c[2]-b[2]*c[1])-a[1]*(b[0]*c[2]-b[2]*c[0])+a[2]*(b[0]*c[1]-b[1]*c[0]))/6});return Math.abs(v)}
+function trisArea(tris){let s=0;tris.forEach(t=>{const ux=t[1][0]-t[0][0],uy=t[1][1]-t[0][1],uz=t[1][2]-t[0][2],vx=t[2][0]-t[0][0],vy=t[2][1]-t[0][1],vz=t[2][2]-t[0][2];s+=0.5*Math.hypot(uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx)});return s}
+function objText(tris,name){const out=['# SkellerSheller','o '+(name||'model')];tris.forEach(tr=>tr.forEach(v=>out.push('v '+v[0].toFixed(4)+' '+v[1].toFixed(4)+' '+v[2].toFixed(4))));for(let i=0;i<tris.length;i++)out.push('f '+(i*3+1)+' '+(i*3+2)+' '+(i*3+3));return out.join('\n')+'\n'}
+function glbBytes(tris){
+  const n=tris.length*3,pos=new Float32Array(n*3),nor=new Float32Array(n*3);
+  tris.forEach((tr,i)=>{const nrm=triN(tr[0],tr[1],tr[2]);tr.forEach((v,k)=>{const o=(i*3+k)*3;pos[o]=v[0];pos[o+1]=v[2];pos[o+2]=-v[1];nor[o]=nrm[0];nor[o+1]=nrm[2];nor[o+2]=-nrm[1]})});
+  let mnx=1e30,mny=1e30,mnz=1e30,mxx=-1e30,mxy=-1e30,mxz=-1e30;for(let i=0;i<pos.length;i+=3){mnx=Math.min(mnx,pos[i]);mny=Math.min(mny,pos[i+1]);mnz=Math.min(mnz,pos[i+2]);mxx=Math.max(mxx,pos[i]);mxy=Math.max(mxy,pos[i+1]);mxz=Math.max(mxz,pos[i+2])}
+  const binLen=pos.byteLength+nor.byteLength;
+  const json={asset:{version:'2.0',generator:'SkellerSheller'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:'SkellerSheller'}],meshes:[{primitives:[{attributes:{POSITION:0,NORMAL:1},mode:4}]}],buffers:[{byteLength:binLen}],bufferViews:[{buffer:0,byteOffset:0,byteLength:pos.byteLength,target:34962},{buffer:0,byteOffset:pos.byteLength,byteLength:nor.byteLength,target:34962}],accessors:[{bufferView:0,componentType:5126,count:n,type:'VEC3',min:[mnx,mny,mnz],max:[mxx,mxy,mxz]},{bufferView:1,componentType:5126,count:n,type:'VEC3'}],materials:[{pbrMetallicRoughness:{baseColorFactor:[0.85,0.86,0.9,1],metalness:0.05,roughness:0.6}}]};
+  json.meshes[0].primitives[0].material=0;
+  let js=JSON.stringify(json);while(js.length%4)js+=' ';
+  const jsBytes=new TextEncoder().encode(js);
+  const total=12+8+jsBytes.length+8+binLen;
+  const buf=new ArrayBuffer(total),dv=new DataView(buf);let o=0;
+  dv.setUint32(o,0x46546C67,true);dv.setUint32(o+4,2,true);dv.setUint32(o+8,total,true);o+=12;
+  dv.setUint32(o,jsBytes.length,true);dv.setUint32(o+4,0x4E4F534A,true);o+=8;new Uint8Array(buf).set(jsBytes,o);o+=jsBytes.length;
+  dv.setUint32(o,binLen,true);dv.setUint32(o+4,0x004E4942,true);o+=8;
+  new Uint8Array(buf).set(new Uint8Array(pos.buffer,pos.byteOffset,pos.byteLength),o);o+=pos.byteLength;
+  new Uint8Array(buf).set(new Uint8Array(nor.buffer,nor.byteOffset,nor.byteLength),o);
+  return new Uint8Array(buf);
 }
+async function mfBytes(tris){
+  if(typeof JSZip==='undefined')throw new Error('3MF writer unavailable (JSZip not loaded)');
+  const map=new Map(),verts=[],faces=[];
+  const key=v=>Math.round(v[0]*1e4)+','+Math.round(v[1]*1e4)+','+Math.round(v[2]*1e4);
+  tris.forEach(tr=>{const f=tr.map(v=>{const k=key(v);let u=map.get(k);if(u===undefined){u=verts.length;map.set(k,u);verts.push(v)}return u});faces.push(f)});
+  const vs=verts.map(v=>`<vertex x="${v[0].toFixed(4)}" y="${v[1].toFixed(4)}" z="${v[2].toFixed(4)}"/>`).join('');
+  const fs=faces.map(f=>`<triangle v1="${f[0]}" v2="${f[1]}" v3="${f[2]}"/>`).join('');
+  const model=`<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" type="model"><mesh><vertices>${vs}</vertices><triangles>${fs}</triangles></mesh></object></resources><build><item objectid="1"/></build></model>`;
+  const types=`<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`;
+  const rels=`<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`;
+  const zip=new JSZip();zip.file('[Content_Types].xml',types);zip.folder('_rels').file('.rels',rels);zip.folder('3D').file('3dmodel.model',model);
+  const blob=await zip.generateAsync({type:'blob'});
+  return new Uint8Array(await blob.arrayBuffer());
+}
+async function serializeTris(tris,fmt,name){
+  if(fmt==='obj'){return{bytes:new TextEncoder().encode(objText(tris,name)),ext:'obj',type:'text/plain'}}
+  if(fmt==='glb'){return{bytes:glbBytes(tris),ext:'glb',type:'model/gltf-binary'}}
+  if(fmt==='3mf'){return{bytes:await mfBytes(tris),ext:'3mf',type:'application/vnd.ms-package.3dmanufacturing-3dmodel+xml'}}
+  return{bytes:stlBytes(tris),ext:'stl',type:'application/octet-stream'};
+}
+function saveBytes(name,bytes,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:type||'application/octet-stream'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
+// ---------- Colored export (per-region colors; GLB + 3MF carry them, STL/OBJ geometry only) ----------
+function hexToRgb01(hex){return [((hex>>16)&255)/255,((hex>>8)&255)/255,(hex&255)/255]}
+function glbBytesC(groups){
+  const prims=[],views=[],accs=[],mats=[],chunks=[];let binLen=0;
+  const pad4=()=>{while(binLen%4){chunks.push(new Uint8Array([0]));binLen++}};
+  groups.forEach((g,gi)=>{
+    const n=g.tris.length*3,pos=new Float32Array(n*3),nor=new Float32Array(n*3);
+    g.tris.forEach((tr,i)=>{const nrm=triN(tr[0],tr[1],tr[2]);tr.forEach((v,k)=>{const o=(i*3+k)*3;pos[o]=v[0];pos[o+1]=v[2];pos[o+2]=-v[1];nor[o]=nrm[0];nor[o+1]=nrm[2];nor[o+2]=-nrm[1]})});
+    let mnx=1e30,mny=1e30,mnz=1e30,mxx=-1e30,mxy=-1e30,mxz=-1e30;for(let i=0;i<pos.length;i+=3){mnx=Math.min(mnx,pos[i]);mny=Math.min(mny,pos[i+1]);mnz=Math.min(mnz,pos[i+2]);mxx=Math.max(mxx,pos[i]);mxy=Math.max(mxy,pos[i+1]);mxz=Math.max(mxz,pos[i+2])}
+    pad4();const pv=views.length;views.push({buffer:0,byteOffset:binLen,byteLength:pos.byteLength,target:34962});chunks.push(new Uint8Array(pos.buffer,pos.byteOffset,pos.byteLength));binLen+=pos.byteLength;
+    pad4();const nv=views.length;views.push({buffer:0,byteOffset:binLen,byteLength:nor.byteLength,target:34962});chunks.push(new Uint8Array(nor.buffer,nor.byteOffset,nor.byteLength));binLen+=nor.byteLength;
+    const pa=accs.length;accs.push({bufferView:pv,componentType:5126,count:n,type:'VEC3',min:[mnx,mny,mnz],max:[mxx,mxy,mxz]});accs.push({bufferView:nv,componentType:5126,count:n,type:'VEC3'});
+    const rgb=g.color==null?[0.85,0.86,0.9]:hexToRgb01(g.color);
+    mats.push({pbrMetallicRoughness:{baseColorFactor:[rgb[0],rgb[1],rgb[2],1],metalness:0.05,roughness:0.6}});
+    prims.push({attributes:{POSITION:pa,NORMAL:pa+1},mode:4,material:gi});
+  });
+  const json={asset:{version:'2.0',generator:'SkellerSheller'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:'SkellerSheller'}],meshes:[{primitives:prims}],buffers:[{byteLength:binLen}],bufferViews:views,accessors:accs,materials:mats};
+  let js=JSON.stringify(json);while(js.length%4)js+=' ';
+  const jsBytes=new TextEncoder().encode(js);
+  const total=12+8+jsBytes.length+8+binLen;
+  const buf=new ArrayBuffer(total),dv=new DataView(buf);let o=0;
+  dv.setUint32(o,0x46546C67,true);dv.setUint32(o+4,2,true);dv.setUint32(o+8,total,true);o+=12;
+  dv.setUint32(o,jsBytes.length,true);dv.setUint32(o+4,0x4E4F534A,true);o+=8;new Uint8Array(buf).set(jsBytes,o);o+=jsBytes.length;
+  dv.setUint32(o,binLen,true);dv.setUint32(o+4,0x004E4942,true);o+=8;
+  chunks.forEach(c=>{new Uint8Array(buf).set(c,o);o+=c.length});
+  return new Uint8Array(buf);
+}
+async function mfBytesC(groups){
+  if(typeof JSZip==='undefined')throw new Error('3MF writer unavailable (JSZip not loaded)');
+  const map=new Map(),verts=[];
+  const key=v=>Math.round(v[0]*1e4)+','+Math.round(v[1]*1e4)+','+Math.round(v[2]*1e4);
+  const faces=[];
+  groups.forEach((g,gi)=>{g.tris.forEach(tr=>{const f=tr.map(v=>{const k=key(v);let u=map.get(k);if(u===undefined){u=verts.length;map.set(k,u);verts.push(v)}return u});faces.push({f:f,g:gi})})});
+  const vs=verts.map(v=>`<vertex x="${v[0].toFixed(4)}" y="${v[1].toFixed(4)}" z="${v[2].toFixed(4)}"/>`).join('');
+  const fs=faces.map(x=>`<triangle v1="${x.f[0]}" v2="${x.f[1]}" v3="${x.f[2]}" pid="2" p1="${x.g}"/>`).join('');
+  const bases=groups.map((g,i)=>`<base name="color${i+1}" displaycolor="#${(g.color==null?0xd9dce6:g.color).toString(16).padStart(6,'0').toUpperCase()}FF"/>`).join('');
+  const model=`<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" type="model"><mesh><vertices>${vs}</vertices><triangles>${fs}</triangles></mesh></object><basematerials id="2">${bases}</basematerials></resources><build><item objectid="1"/></build></model>`;
+  const types=`<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`;
+  const rels=`<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`;
+  const zip=new JSZip();zip.file('[Content_Types].xml',types);zip.folder('_rels').file('.rels',rels);zip.folder('3D').file('3dmodel.model',model);
+  const blob=await zip.generateAsync({type:'blob'});
+  return new Uint8Array(await blob.arrayBuffer());
+}
+// groups: [{tris, color}] — color is a hex int or null (default material)
+async function serializeColored(groups,fmt,name){
+  const clean=groups.filter(g=>g.tris&&g.tris.length);
+  if(fmt==='glb')return{bytes:glbBytesC(clean),ext:'glb',type:'model/gltf-binary'};
+  if(fmt==='3mf')return{bytes:await mfBytesC(clean),ext:'3mf',type:'application/vnd.ms-package.3dmanufacturing-3dmodel+xml'};
+  const all=[];clean.forEach(g=>g.tris.forEach(tr=>all.push(tr)));
+  return serializeTris(all,fmt,name);
+}
+function groupsFromColors(tris,colors){
+  const byColor=new Map();
+  tris.forEach((tr,i)=>{const c=colors?colors[i]:null;const k=c==null?'null':c;if(!byColor.has(k))byColor.set(k,{tris:[],color:c==null?null:c});byColor.get(k).tris.push(tr)});
+  return Array.from(byColor.values());
+}
+async function downloadColoredAs(tris,colors,baseName,fmt){const s=await serializeColored(groupsFromColors(tris,colors),fmt||exportFmt,baseName);saveBytes(baseName+'.'+s.ext,s.bytes,s.type);return s}
+async function downloadTrisAs(tris,baseName,fmt){const s=await serializeTris(tris,fmt||exportFmt,baseName);saveBytes(baseName+'.'+s.ext,s.bytes,s.type);return s}
+// print-prep transforms applied to figure / imported exports
+function prepTris(kind,tris){
+  let out=tris;
+  if(document.getElementById('ppHollow')?.checked&&(kind==='assembled'||kind==='shell'))out=hollowTris(out,prepWallMm());
+  if(document.getElementById('ppOrient')?.checked){const r=autoOrientTris(out);out=r.tris;const el=document.getElementById('ppOrientVal');if(el)el.textContent=r.label}
+  return out;
+}
+async function downloadModel(kind,forceFmt){
+  const meta=document.getElementById('stlMeta'),fmt=forceFmt||exportFmt;
+  if(kind==='imported'&&!importedSTL){const im=document.getElementById('importMeta');if(im)im.textContent='Import a model first.';switchTabByName('print');return}
+  let tris,base,note='';
+  if(kind==='parts'){tris=partsTris();base=`skellersheller-parts-${currentScale}mm`;note=' 17 separate parts on one plate; socket bores = ball + 2× clearance.'}
+  else if(kind==='skeleton'){tris=skeletonTris();base=`skellersheller-skeleton-${currentScale}mm`;note=' Skeleton only — joint balls at the ⌀ set in the Joints tab, joined by bone rods, plus skull & pelvis cores. No outer shell.'}
+  else if(kind==='shell'){tris=prepTris(kind,shellTris());base=`skellersheller-shell-${currentScale}mm`;note=' Shell only — outer figure volumes with socket collars; bores = ball + 2× clearance. No skeleton inside.'}
+  else if(kind==='imported'){tris=prepTris(kind,importedTris());const b=(importedSTL.name||'model').replace(/\.(stl|obj|glb|gltf|ply|3mf|fbx)$/i,'').replace(/[^\w-]+/g,'-').replace(/^-+|-+$/g,'')||'model';base=`${b}-scaled-${currentScale}mm`;note=` Imported model re-export — centred, grounded, scaled to ${currentScale} mm tall from ${importedSTL.dims.h.toFixed(1)} mm.`;
+    if(importedSTL.colors&&importedSTL.colors.some(c=>c!=null)&&(fmt==='glb'||fmt==='3mf')){try{const sc2=await serializeColored(groupsFromColors(tris,importedSTL.colors),fmt,base);saveBytes(base+'.'+sc2.ext,sc2.bytes,sc2.type);if(meta)meta.innerHTML=`<b style="color:var(--ink)">${base}.${sc2.ext}</b> — ${tris.length.toLocaleString()} triangles · ${(sc2.bytes.length/1024).toFixed(0)} KB · editor region colors included.`;return}catch(err){/* fall through to plain export */}}
+  }
+  else{tris=prepTris('assembled',assembledTris());base=`skellersheller-figure-${currentScale}mm`;note=' Current pose & proportions baked in (skeleton + shell combined).'}
+  try{const s=await downloadTrisAs(tris,base,fmt);if(meta)meta.innerHTML=`<b style="color:var(--ink)">${base}.${s.ext}</b> — ${tris.length.toLocaleString()} triangles · ${(s.bytes.length/1024).toFixed(0)} KB · ${currentScale} mm · ${fmt.toUpperCase()}, Z-up.`+note}
+  catch(err){if(meta)meta.textContent='Export failed: '+(err&&err.message?err.message:err)}
+}
+function downloadSTL(kind){downloadModel(kind,'stl')}
 // ---------- Drag & drop STL import ----------
 (function(){const dz=document.getElementById('stlDrop'),cw=document.getElementById('canvasWrap');const bind=(el,cls)=>{if(!el)return;['dragenter','dragover'].forEach(ev=>el.addEventListener(ev,e=>{e.preventDefault();e.stopPropagation();el.classList.add(cls)}));['dragleave','drop'].forEach(ev=>el.addEventListener(ev,e=>{e.preventDefault();e.stopPropagation();el.classList.remove(cls)}));el.addEventListener('drop',e=>{const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(f)handleSTLFile(f)})};bind(dz,'drag');bind(cw,'drag');window.addEventListener('dragover',e=>e.preventDefault());window.addEventListener('drop',e=>e.preventDefault())})();
 // ---------- Sculpt + mesh editing ----------
@@ -750,7 +1236,7 @@ let sculptMesh=null,sculptKind=null,sculptActive=false,weldCache=null,brushCurso
 let brush={type:'draw',radius:0.25,strength:0.5,symmetry:true,invert:false};
 let undoStack=[],redoStack=[];
 function trisFromGeometry(geo){const p=geo.attributes.position.array,out=[];for(let i=0;i+8<p.length;i+=9)out.push([[p[i],p[i+1],p[i+2]],[p[i+3],p[i+4],p[i+5]],[p[i+6],p[i+7],p[i+8]]]);return out}
-function onTabShown(name){if(name==='sculpt')enterSculpt();else if(name==='mesh')enterMesh();else exitSculpt()}
+function onTabShown(name){if(name==='sculpt'){removeCutPlane();leaveEditor();enterSculpt()}else if(name==='mesh'){removeCutPlane();leaveEditor();enterMesh()}else if(name==='cut'){leaveEditor();enterCut()}else if(name==='editor'){exitSculpt();removeCutPlane();enterEditor()}else{exitSculpt();removeCutPlane();leaveEditor()}}
 function enterSculpt(){sculptActive=true;if(ensureSculptTarget()){dismissStart();refreshSculptUI()}}
 function enterMesh(){exitSculpt();if(ensureSculptTarget()){dismissStart();refreshSculptUI()}}
 function exitSculpt(){sculptActive=false;stroking=false;grabInfo=null;if(brushCursor)brushCursor.visible=false;if(typeof controls!=='undefined'&&controls)controls.enabled=true}
@@ -931,7 +1417,20 @@ window.__sculptTest=function(){if(!ensureSculptTarget())return false;const g=scu
 window.__jointTris=function(id){const j=jointDefs().find(x=>x.id===id);return j?jointTris(j).length:0};
 
 // ---------- Per-joint STL export ----------
+// BOSL2 helpers: lofted / extruded prisms (local Y-up, converted by yUpToSTL)
+function loftZ(t,polyA,zA,polyB,zB){const n=polyA.length;for(let i=0;i<n;i++){const k=(i+1)%n;const A1=[polyA[i][0],polyA[i][1],zA],A2=[polyA[k][0],polyA[k][1],zA],B1=[polyB[i][0],polyB[i][1],zB],B2=[polyB[k][0],polyB[k][1],zB];pushTri(t,A1,B1,B2);pushTri(t,A1,B2,A2)}for(let i=1;i+1<n;i++){pushTri(t,[polyA[0][0],polyA[0][1],zA],[polyA[i+1][0],polyA[i+1][1],zA],[polyA[i][0],polyA[i][1],zA]);pushTri(t,[polyB[0][0],polyB[0][1],zB],[polyB[i][0],polyB[i][1],zB],[polyB[i+1][0],polyB[i+1][1],zB])}}
+function prismX(t,poly,x0,x1){const n=poly.length;const P=(p,x)=>[x,p[1],p[0]];for(let i=0;i<n;i++){const k=(i+1)%n;pushTri(t,P(poly[i],x0),P(poly[k],x0),P(poly[k],x1));pushTri(t,P(poly[i],x0),P(poly[k],x1),P(poly[i],x1))}for(let i=1;i+1<n;i++){pushTri(t,P(poly[0],x0),P(poly[i],x0),P(poly[i+1],x0));pushTri(t,P(poly[0],x1),P(poly[i+1],x1),P(poly[i],x1))}}
+function hirthTeeth(t,n,ir,orad,ht,coneTan,dir,phase,cf){const hw=Math.PI/n*0.92;const poly=[[-hw,ht],[-hw*cf,0],[hw*cf,0],[hw,ht]];for(let i=0;i<n;i++){const a=phase+i*2*Math.PI/n;const rp=(r,dt,y)=>{const ang=a+dt;return [r*Math.cos(ang),dir*y+(r-ir)*coneTan,r*Math.sin(ang)]};const A=poly.map(p=>rp(ir,p[0],p[1])),B=poly.map(p=>rp(orad,p[0],p[1]));for(let e=0;e<4;e++){const q=(e+1)%4;pushTri(t,A[e],A[q],B[q]);pushTri(t,A[e],B[q],B[e])}for(let s=1;s<3;s++){pushTri(t,A[0],A[s],A[s+1]);pushTri(t,B[0],B[s+1],B[s])}}}
 function jointDefs(){const J=id=>joints.find(j=>j.id===id);const hip=J('hipL');const pelvis={id:'pelvis',name:'Pelvis',type:'ball',ball:hip?hip.ball:6.5,clear:hip?hip.clear:0.32,fric:60};return [J('neck'),J('chest'),J('waist'),pelvis,J('shL'),J('shR'),J('elL'),J('elR'),J('wrL'),J('wrR'),J('hipL'),J('hipR'),J('kneeL'),J('kneeR'),J('ankL'),J('ankR')].filter(Boolean)}
+// extra primitive helpers for the extended connector set (local Y-up space)
+// torus around the Y axis: ring radius R in the XZ plane, tube radius r
+function torusT(t,cx,cy,cz,R,r,seg=28,tseg=12){for(let i=0;i<seg;i++){const a1=i/seg*Math.PI*2,a2=(i+1)/seg*Math.PI*2;for(let j=0;j<tseg;j++){const p1=j/tseg*Math.PI*2,p2=(j+1)/tseg*Math.PI*2;const P=(a,p)=>[cx+(R+r*Math.cos(p))*Math.cos(a),cy+r*Math.sin(p),cz+(R+r*Math.cos(p))*Math.sin(a)];const q1=P(a1,p1),q2=P(a2,p1),q3=P(a2,p2),q4=P(a1,p2);pushTri(t,q1,q2,q3);pushTri(t,q1,q3,q4)}}}
+// tapered tube along Y: outer/inner radii at bottom (rOb/rIb) and top (rOt/rIt)
+function taperTubeT(t,cx,cy,cz,rOb,rIb,rOt,rIt,h,seg=22){const y0=cy-h/2,y1=cy+h/2;for(let i=0;i<seg;i++){const a1=i/seg*Math.PI*2,a2=(i+1)/seg*Math.PI*2,c1=Math.cos(a1),s1=Math.sin(a1),c2=Math.cos(a2),s2=Math.sin(a2);pushTri(t,[cx+rOb*c1,y0,cz+rOb*s1],[cx+rOb*c2,y0,cz+rOb*s2],[cx+rOt*c2,y1,cz+rOt*s2]);pushTri(t,[cx+rOb*c1,y0,cz+rOb*s1],[cx+rOt*c2,y1,cz+rOt*s2],[cx+rOt*c1,y1,cz+rOt*s1]);pushTri(t,[cx+rIb*c1,y0,cz+rIb*s1],[cx+rIt*c2,y1,cz+rIt*s2],[cx+rIb*c2,y0,cz+rIb*s2]);pushTri(t,[cx+rIb*c1,y0,cz+rIb*s1],[cx+rIt*c1,y1,cz+rIt*s1],[cx+rIt*c2,y1,cz+rIt*s2]);pushTri(t,[cx+rOt*c1,y1,cz+rOt*s1],[cx+rOt*c2,y1,cz+rOt*s2],[cx+rIt*c2,y1,cz+rIt*s2]);pushTri(t,[cx+rOt*c1,y1,cz+rOt*s1],[cx+rIt*c2,y1,cz+rIt*s2],[cx+rIt*c1,y1,cz+rIt*s1]);pushTri(t,[cx+rOb*c1,y0,cz+rOb*s1],[cx+rIb*c2,y0,cz+rIb*s2],[cx+rOb*c2,y0,cz+rOb*s2]);pushTri(t,[cx+rOb*c1,y0,cz+rOb*s1],[cx+rIb*c1,y0,cz+rIb*s1],[cx+rIb*c2,y0,cz+rIb*s2])}}
+// capped cylinder between two arbitrary points, radius r0 at a -> r1 at b
+function cylAlongT(t,a,b,r0,r1,seg=16){const ax=b[0]-a[0],ay=b[1]-a[1],az=b[2]-a[2],len=Math.hypot(ax,ay,az)||1,dx=ax/len,dy=ay/len,dz=az/len;let hx=0,hy=1,hz=0;if(Math.abs(dy)>0.9){hx=1;hy=0}let ux=dy*hz-dz*hy,uy=dz*hx-dx*hz,uz=dx*hy-dy*hx;const ul=Math.hypot(ux,uy,uz)||1;ux/=ul;uy/=ul;uz/=ul;const vx=dy*uz-dz*uy,vy=dz*ux-dx*uz,vz=dx*uy-dy*ux;for(let i=0;i<seg;i++){const a1=i/seg*Math.PI*2,a2=(i+1)/seg*Math.PI*2,c1=Math.cos(a1),s1=Math.sin(a1),c2=Math.cos(a2),s2=Math.sin(a2);const o1=[c1*ux+s1*vx,c1*uy+s1*vy,c1*uz+s1*vz],o2=[c2*ux+s2*vx,c2*uy+s2*vy,c2*uz+s2*vz];const A1=[a[0]+r0*o1[0],a[1]+r0*o1[1],a[2]+r0*o1[2]],A2=[a[0]+r0*o2[0],a[1]+r0*o2[1],a[2]+r0*o2[2]],B1=[b[0]+r1*o1[0],b[1]+r1*o1[1],b[2]+r1*o1[2]],B2=[b[0]+r1*o2[0],b[1]+r1*o2[1],b[2]+r1*o2[2]];pushTri(t,A1,A2,B2);pushTri(t,A1,B2,B1);pushTri(t,a,A2,A1);pushTri(t,b,B1,B2)}}
+// open tube between two arbitrary points (socket walls along any axis)
+function tubeAlongT(t,a,b,rO,rI,seg=18){const ax=b[0]-a[0],ay=b[1]-a[1],az=b[2]-a[2],len=Math.hypot(ax,ay,az)||1,dx=ax/len,dy=ay/len,dz=az/len;let hx=0,hy=1,hz=0;if(Math.abs(dy)>0.9){hx=1;hy=0}let ux=dy*hz-dz*hy,uy=dz*hx-dx*hz,uz=dx*hy-dy*hx;const ul=Math.hypot(ux,uy,uz)||1;ux/=ul;uy/=ul;uz/=ul;const vx=dy*uz-dz*uy,vy=dz*ux-dx*uz,vz=dx*uy-dy*ux;for(let i=0;i<seg;i++){const a1=i/seg*Math.PI*2,a2=(i+1)/seg*Math.PI*2,c1=Math.cos(a1),s1=Math.sin(a1),c2=Math.cos(a2),s2=Math.sin(a2);const oo1=[c1*ux+s1*vx,c1*uy+s1*vy,c1*uz+s1*vz],oo2=[c2*ux+s2*vx,c2*uy+s2*vy,c2*uz+s2*vz];const OA1=[a[0]+rO*oo1[0],a[1]+rO*oo1[1],a[2]+rO*oo1[2]],OA2=[a[0]+rO*oo2[0],a[1]+rO*oo2[1],a[2]+rO*oo2[2]],OB1=[b[0]+rO*oo1[0],b[1]+rO*oo1[1],b[2]+rO*oo1[2]],OB2=[b[0]+rO*oo2[0],b[1]+rO*oo2[1],b[2]+rO*oo2[2]];const IA1=[a[0]+rI*oo1[0],a[1]+rI*oo1[1],a[2]+rI*oo1[2]],IA2=[a[0]+rI*oo2[0],a[1]+rI*oo2[1],a[2]+rI*oo2[2]],IB1=[b[0]+rI*oo1[0],b[1]+rI*oo1[1],b[2]+rI*oo1[2]],IB2=[b[0]+rI*oo2[0],b[1]+rI*oo2[1],b[2]+rI*oo2[2]];pushTri(t,OA1,OA2,OB2);pushTri(t,OA1,OB2,OB1);pushTri(t,IA1,IB2,IA2);pushTri(t,IA1,IB1,IB2);pushTri(t,OB1,OB2,IB2);pushTri(t,OB1,IB2,IB1);pushTri(t,OA1,IA2,OA2);pushTri(t,OA1,IA1,IA2)}}
 function jointFileName(j){return 'joint-'+j.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')+'-'+currentScale+'mm.stl'}
 function jointTris(j){
   const t=[],f=currentScale/150,ballR=j.ball/2,clear=j.clear;
@@ -941,6 +1440,82 @@ function jointTris(j){
     boxT(t,0,0,0,50*f,26*f,30*f);
     tubeT(t,-15*f,-13*f-hh/2+2,0,ho,hi,hh,22);tubeT(t,15*f,-13*f-hh/2+2,0,ho,hi,hh,22);
     const wr2=waist.ball/2;cylT(t,0,13*f+2,0,Math.max(1.3,wr2*0.42),4.5);sphT(t,0,13*f+4+wr2,0,wr2,1,18,12);
+    return yUpToSTL(t);
+  }
+  if(j.type==='snappin'){
+    const b=boslOf(j),pr=SNAP_PRESETS[b.snapSize]||SNAP_PRESETS.small,k=f*j.ball/5,slop=boslGlobal.slop;
+    const L=pr.l*k,r=Math.max(0.7,pr.d/2*k-slop*0.4),th=Math.max(0.7,pr.thick*k),pinTop=2.2*f;
+    cylT(t,0,pinTop+5*f,0,r+th,10*f);
+    cylT(t,0,pinTop-2,0,Math.max(1.2,r*0.8),4);
+    cylT(t,0,pinTop-L/2,0,r,L,20);
+    sphT(t,0,pinTop-pr.nub*k,0,r+pr.snap*k,0.75,16,10);
+    if(b.snapPointed)cylT(t,0,pinTop-L-1.1*k,0,0.25,2.4*k,14,r);else sphT(t,0,pinTop-L,0,r,0.6,16,10);
+    const Lh=L*0.95,hy=-2.2*f-Lh/2;
+    if(b.snapFixed){const ih=r+slop,ow=ih+th;boxT(t,0,hy,ow-th/2,2*(ow+th),Lh,th);boxT(t,0,hy,-(ow-th/2),2*(ow+th),Lh,th);boxT(t,ow-th/2,hy,0,th,Lh,2*ow);boxT(t,-(ow-th/2),hy,0,th,Lh,2*ow)}
+    else tubeT(t,0,hy,0,r+slop+th,r+slop,Lh,22);
+    cylT(t,0,hy-Lh/2-5*f,0,r+th,10*f);
+    return yUpToSTL(t);
+  }
+  if(j.type==='dovetail'){
+    const b=boslOf(j),slop=boslGlobal.slop,wt=j.ball*1.7*f,hh=Math.max(2.2,j.ball*0.85*f),slide=j.ball*2.6*f;
+    const flare=hh/Math.max(2,b.doveSlope);let wb=Math.max(1.5,wt-2*flare);
+    const cham=Math.min(boslGlobal.chamfer,hh*0.4),tTan=Math.tan((b.doveTaper||0)*Math.PI/180);
+    const wtF=wt,wtB=Math.max(wb+0.6,wt-slide*tTan),wbF=wb,wbB=Math.max(1.2,wb-slide*tTan),y0=hh*0.55;
+    boxT(t,0,y0+hh+6*f,0,wt*0.92,12*f,slide*0.7);
+    loftZ(t,[[-wbB/2,y0],[wbB/2,y0],[wtB/2-cham,y0+hh],[-wtB/2+cham,y0+hh]],-slide/2,[[-wbF/2,y0],[wbF/2,y0],[wtF/2-cham,y0+hh],[-wtF/2+cham,y0+hh]],slide/2);
+    if(b.doveRound){boneT(t,[-(wtF/2-cham),y0+hh,slide/2],[-(wtB/2-cham),y0+hh,-slide/2],Math.max(0.5,cham+0.4),10);boneT(t,[wtF/2-cham,y0+hh,slide/2],[wtB/2-cham,y0+hh,-slide/2],Math.max(0.5,cham+0.4),10)}
+    const fy1=-hh*0.55,fy0=fy1-hh,wall=Math.max(1.2,1.4*f);
+    const iwbF=wbF+2*slop,iwtF=wtF+2*slop,iwbB=wbB+2*slop,iwtB=wtB+2*slop;
+    boxT(t,0,fy0-wall/2,0,iwtF+2*wall,wall,slide);
+    loftZ(t,[[iwbB/2,fy0],[iwtB/2+wall,fy0],[iwtB/2+wall,fy1],[iwtB/2,fy1]],-slide/2,[[iwbF/2,fy0],[iwtF/2+wall,fy0],[iwtF/2+wall,fy1],[iwtF/2,fy1]],slide/2);
+    loftZ(t,[[-iwbB/2,fy0],[-iwtB/2,fy1],[-iwtB/2-wall,fy1],[-iwtB/2-wall,fy0]],-slide/2,[[-iwbF/2,fy0],[-iwtF/2,fy1],[-iwtF/2-wall,fy1],[-iwtF/2-wall,fy0]],slide/2);
+    const ent=(b.doveEntry||0)*f;
+    if(ent>0.5){boxT(t,-(iwtF/2+wall/2),(fy0+fy1)/2,slide/2+ent/2,wall,hh,ent);boxT(t,iwtF/2+wall/2,(fy0+fy1)/2,slide/2+ent/2,wall,hh,ent);boxT(t,0,fy0-wall/2,slide/2+ent/2,iwtF+2*wall,wall,ent)}
+    boxT(t,0,fy0-wall-6*f,0,wt*0.92,12*f,slide*0.7);
+    return yUpToSTL(t);
+  }
+  if(j.type==='halfjoiner'||j.type==='fulljoiner'){
+    const b=boslOf(j),full=j.type==='fulljoiner',slop=boslGlobal.slop;
+    const W=j.ball*1.9*f,len=j.ball*(full?2.8:2.2)*f,rise=Math.max(1.2,len*0.5*Math.tan(b.joinAng*Math.PI/180)),gapY=1.2*f,yt=gapY+rise,yBot=-gapY-rise-2*f;
+    boxT(t,0,yt+6*f,0,W,12*f,len*0.8);
+    if(full)prismX(t,[[-len/2,yt],[len/2,yt],[len/2,gapY+rise*0.45],[0,gapY],[-len/2,gapY+rise*0.45]],-W/2,W/2);
+    else prismX(t,[[-len/2,yt],[len/2,yt],[len/2,gapY]],-W/2,W/2);
+    if(full)prismX(t,[[-len/2,yBot],[len/2,yBot],[len/2,-gapY-slop-rise*0.45],[0,-gapY-slop-rise],[-len/2,-gapY-slop-rise*0.45]],-W/2,W/2);
+    else prismX(t,[[-len/2,yBot],[len/2,yBot],[len/2,-gapY-slop],[-len/2,rise-gapY-slop]],-W/2,W/2);
+    boxT(t,0,yBot-6*f,0,W,12*f,len*0.8);
+    if(b.screw>0)tubeT(t,0,0,0,b.screw/2*f+0.9,b.screw/2*f,yt-yBot,14);
+    return yUpToSTL(t);
+  }
+  if(j.type==='rabbit'||j.type==='rabbitdouble'){
+    const b=boslOf(j),dbl=j.type==='rabbitdouble',slop=boslGlobal.slop;
+    const W=j.ball*1.5*f,Len=j.ball*1.7*f,th=Math.max(0.8,j.ball*0.16*f),depth=b.rabDepth*f,sd=Math.max(0.35,j.ball*0.10*f),comp=b.rabComp*f;
+    const clipAt=(yBase,dir)=>{
+      boxT(t,0,yBase,0,W,th*1.5,depth);
+      [-1,1].forEach(s=>{
+        boxT(t,s*(W/2-th/2),yBase+dir*Len/2,0,th,Len,depth);
+        const ey=yBase+dir*Len*0.80,ew=sd+comp+0.5;
+        boxT(t,s*(W/2+ew/2-0.25),ey,0,ew,Len*0.24,depth);
+        if(b.rabLock)boxT(t,s*(W/2+(sd+comp)*0.75),ey-dir*Len*0.17,0,(sd+comp)*1.15+0.4,Len*0.09,depth);
+      });
+    };
+    if(dbl){clipAt(0,1);clipAt(0,-1);return yUpToSTL(t)}
+    boxT(t,0,2*f+6*f,0,W*0.95,12*f,depth*1.15);
+    clipAt(2*f,-1);
+    const fTop=2*f-Len-3*f,fh=Len*0.85,fy=fTop-fh/2,innerW=W+2*(sd+comp)+2*slop,wallW=th+1.1,sockD=depth+0.4;
+    boxT(t,-(innerW/2+wallW/2),fy,0,wallW,fh,sockD);boxT(t,innerW/2+wallW/2,fy,0,wallW,fh,sockD);
+    boxT(t,0,fTop-wallW/2,0,innerW+2*wallW,wallW,sockD);boxT(t,0,fTop-fh+wallW/2,0,innerW+2*wallW,wallW,sockD);
+    boxT(t,0,fTop-fh-6*f,0,W*0.95,12*f,depth*1.15);
+    return yUpToSTL(t);
+  }
+  if(j.type==='hirth'){
+    const b=boslOf(j),Ro=Math.max(3,(j.ball/2+2.4)*f),Ri=Math.max(1.1,Ro*0.34),n=Math.max(4,Math.round(b.hirthN));
+    const midR=(Ri+Ro)/2,ht=Math.max(0.7,Math.PI*midR/n*Math.tan(b.hirthTooth/2*Math.PI/180)),coneTan=Math.tan(b.hirthCone*Math.PI/180),base=Math.max(0.8,b.hirthBase*f),cf=Math.min(0.8,Math.max(0,boslGlobal.chamfer));
+    const top0=ht+(Ro-Ri)*Math.max(0,coneTan)+0.4,bot0=-(ht+(Ro-Ri)*Math.max(0,-coneTan)+0.4);
+    cylT(t,0,top0+base/2,0,Ro,base,Math.max(24,n*2));
+    hirthTeeth(t,n,Ri,Ro,ht,coneTan,1,0,cf);
+    cylT(t,0,bot0-base/2,0,Ro,base,Math.max(24,n*2));
+    hirthTeeth(t,n,Ri,Ro,ht,coneTan,-1,Math.PI/n,cf);
+    if(b.screw>0)tubeT(t,0,0,0,b.screw/2*f+0.9,b.screw/2*f,(top0+base)-(bot0-base),14);
     return yUpToSTL(t);
   }
   if(j.type==='hinge'||j.type==='double'){
@@ -954,6 +1529,103 @@ function jointTris(j){
     boxT(t,0,-(R+4*f),0,W+2*cw,8*f,cheekD);
     cylT(t,0,-(R+8*f)-7*f+2,0,R*0.92,14*f);
     boneT(t,[-(W/2+cw+1),0,0],[W/2+cw+1,0,0],pinR,14);
+    return yUpToSTL(t);
+  }
+  if(j.type==='magnetic'){
+    const b=boslOf(j),slop=boslGlobal.slop,magR=b.magD/2,depth=Math.max(1.6,b.magD*0.55),wall=1.6;
+    const cupRO=magR+0.3+slop+wall,cupCenY=depth/2+1.2;
+    cylT(t,0,cupCenY+depth/2+5*f,0,cupRO*0.96,10*f);            // upper mount block
+    taperTubeT(t,0,cupCenY,0,cupRO,magR+0.3+slop,cupRO,magR+0.3+slop,depth,24); // magnet recess cup (open below)
+    cylT(t,0,cupCenY+depth/2,0,cupRO,1.2,24);                    // cup roof
+    const pinR=b.magSteel?Math.max(0.9,magR-0.25):magR+0.1;     // steel pin, or plain locating plug
+    cylT(t,0,-depth*0.4,0,pinR,depth*1.1,20);
+    cylT(t,0,-depth*0.4-depth*0.55-5*f,0,cupRO*0.96,10*f);       // lower mount block
+    return yUpToSTL(t);
+  }
+  if(j.type==='threaded'){
+    const b=boslOf(j),slop=boslGlobal.slop,sd=Math.max(2,b.screw||3),sr=sd/2;
+    const nutR=sr+2.6,nutH=sd*1.5;
+    cylT(t,0,nutH/2+6*f,0,nutR,nutH,6);                          // hex nut block
+    tubeT(t,0,nutH/2+6*f,0,nutR,sr+slop,nutH+0.4,6);             // nut bore (screw ⌀ + $slop)
+    const studL=sd*3.2,studY=-studL/2+2;
+    cylT(t,0,studY,0,sr,studL,18);                               // stud core
+    const pitch=Math.max(1.1,sd*0.45),tr=Math.min(0.55,pitch*0.30),turns=Math.max(2,Math.floor(studL/pitch)),per=10;
+    let prev=null;                                                // real helical thread ridge
+    for(let i=0;i<=turns*per;i++){const a=i/per*Math.PI*2,y=studY-studL/2+ (i/(turns*per))*studL;const p=[Math.cos(a)*(sr+tr*0.35),y,Math.sin(a)*(sr+tr*0.35)];if(prev)boneT(t,prev,p,tr,6);prev=p}
+    cylT(t,0,studY-studL/2-5*f,0,nutR*0.92,10*f);                // stud base block
+    return yUpToSTL(t);
+  }
+  if(j.type==='bayonet'){
+    const b=boslOf(j),slop=boslGlobal.slop,pinR=Math.max(1.6,ballR*0.62),sockRI=pinR+clear+slop,sockRO=sockRI+1.5;
+    const chH=ballR*1.5,ringH=ballR*0.9,sockTop=chH+ringH;
+    cylT(t,0,sockTop+5*f,0,sockRO*0.96,10*f,24);                 // upper mount block
+    cylT(t,0,sockTop+1,0,sockRO,2,24);
+    tubeT(t,0,chH+ringH/2,0,sockRO,sockRI,ringH,24);             // locking ring the lugs twist behind
+    const nL=Math.max(2,Math.round(b.bayLugs)),ribW=(2*Math.PI*sockRO/nL)*0.45;
+    for(let i=0;i<nL;i++){const a=i/nL*Math.PI*2+ribW/(2*sockRO);const cx=Math.cos(a)*(sockRI+ (sockRO-sockRI)/2),cz=Math.sin(a)*(sockRI+(sockRO-sockRI)/2);const rib=[];boxT(rib,cx,chH/2,cz,(sockRO-sockRI)+0.4,chH,ribW);rib.forEach(tr=>{const cs=Math.cos(-a),sn=Math.sin(-a);tr.forEach(v=>{const x=v[0],z=v[2];v[0]=cx+(x-cx)*cs-(z-cz)*sn;v[2]=cz+(x-cx)*sn+(z-cz)*cs})});rib.forEach(tr=>t.push(tr))} // entry-channel ribs (open channels between them)
+    cylT(t,0,-2,0,pinR,chH+ringH+4,20);                          // pin shaft
+    for(let i=0;i<nL;i++){const a=i/nL*Math.PI*2;const lx=Math.cos(a)*(pinR+0.55),lz=Math.sin(a)*(pinR+0.55);const lug=[];boxT(lug,lx,chH+ringH*0.45,lz,1.7,ringH*0.62,2*Math.PI*pinR/nL*0.5);lug.forEach(tr=>{const cs=Math.cos(-a),sn=Math.sin(-a);tr.forEach(v=>{const x=v[0],z=v[2];v[0]=lx+(x-lx)*cs-(z-lz)*sn;v[2]=lz+(x-lx)*sn+(z-lz)*cs})});lug.forEach(tr=>t.push(tr))} // radial lugs
+    cylT(t,0,-2-(chH*0.4)-5*f,0,sockRO*0.95,10*f);               // lower mount block
+    return yUpToSTL(t);
+  }
+  if(j.type==='slottab'){
+    const b=boslOf(j),slop=boslGlobal.slop,tabT2=Math.max(1.0,b.tabT),tabW=j.ball*1.5*f,tabL=j.ball*1.7*f,depth=b.rabDepth*f;
+    boxT(t,0,tabL/2+6*f,0,tabW*0.95,12*f,depth*1.15);            // upper mount block
+    boxT(t,0,tabL/2,0,tabT2,tabL,depth);                         // the tab
+    cylT(t,0,tabL*0.22,0,Math.min(1.1,tabT2*0.32),depth+1.2,12); // cross pin hole boss (pin printed beside)
+    const slotW=tabT2+2*slop,wall=Math.max(1.2,1.4*f),sockD=depth+0.4,fh=tabL*0.85,topY=-2;
+    boxT(t,-(slotW/2+wall/2),topY-fh/2,0,wall,fh,sockD);boxT(t,slotW/2+wall/2,topY-fh/2,0,wall,fh,sockD);
+    boxT(t,0,topY-wall/2,0,slotW+2*wall,wall,sockD);boxT(t,0,topY-fh+wall/2,0,slotW+2*wall,wall,sockD);
+    boxT(t,0,topY-fh-6*f,0,tabW*0.95,12*f,depth*1.15);           // lower mount block
+    return yUpToSTL(t);
+  }
+  if(j.type==='frictionpeg'){
+    const b=boslOf(j),slop=boslGlobal.slop,cham=Math.min(0.5,Math.max(0,boslGlobal.chamfer));
+    const pegR=Math.max(1.4,ballR*0.55),L=Math.max(5,b.pegLen*f),tanA=Math.tan((b.pegTaper||0)*Math.PI/180);
+    const rTip=Math.max(0.7,pegR-L*tanA),rMid=(pegR+rTip)/2;
+    cylT(t,0,L/2+6*f,0,pegR+1.8,12*f);                           // upper mount block
+    cylT(t,0,L/2,0,pegR,L,20,rTip);                              // tapered peg (tip chamfered by taper)
+    if(cham>0.05)cylT(t,0,-L/2+cham/2,0,rTip,cham,20,Math.max(0.4,rTip-cham*0.8));
+    const sockRI=rMid+clear+slop,sockRO=sockRI+1.5;
+    taperTubeT(t,0,-L/2-1,0,sockRO,sockRI+ (rTip-pegR)*0.5,sockRO,sockRI-(rTip-pegR)*0.5,L*0.92,22); // tapered socket
+    cylT(t,0,-L/2-1-L*0.46-5*f,0,sockRO*0.95,10*f);              // lower mount block
+    return yUpToSTL(t);
+  }
+  if(j.type==='hingepin'){
+    const R=ballR+1.1,pinR=Math.max(0.9,ballR*0.30),bw=Math.max(2.4,ballR*1.05),gap=bw*0.9,W=bw+2*gap;
+    cylT(t,0,R+7*f,0,R*0.92,14*f+2);                             // upper mount block
+    boneT(t,[-bw/2,0,0],[bw/2,0,0],R,18);                        // centre knuckle (upper half)
+    const cheekH=R*1.55+8*f,cheekY=-(R*0.45)-4*f,cheekD=R*1.5;
+    boxT(t,-(bw/2+gap/2),cheekY,0,gap,cheekH,cheekD);boxT(t,bw/2+gap/2,cheekY,0,gap,cheekH,cheekD); // cheeks (lower half)
+    boxT(t,0,-(R+4*f),0,W,8*f,cheekD);                           // lower bridge
+    cylT(t,0,-(R+8*f)-7*f+2,0,R*0.92,14*f);                      // lower mount block
+    boneT(t,[-(W/2+1.6),0,0],[W/2+1.6,0,0],pinR,14);            // the pin
+    const cap=(x)=>{const capT=[];cylAlongT(capT,[x,0,0],[x+(x<0?-1.1:1.1),0,0],pinR+0.85,pinR+0.85,14);capT.forEach(tr=>t.push(tr))};
+    cap(-(W/2+1.6));cap(W/2+1.6);                                // pin head caps
+    return yUpToSTL(t);
+  }
+  if(j.type==='snapball'){
+    const b=boslOf(j),slop=boslGlobal.slop,lip=Math.min(0.6,Math.max(0.1,b.snapLip));
+    const rI=ballR+clear,rO=rI+Math.max(1.2,1.3*f),h=Math.max(5,j.ball*0.95),lipH=h*0.30,lipRI=Math.max(0.8,rI-ballR*lip*0.45);
+    cylT(t,0,ballR*0.5+8*f,0,ballR+1.8,16*f);                    // upper mount block
+    cylT(t,0,ballR*0.5,0,Math.max(1.3,ballR*0.42),j.ball+2.5);  // stem
+    sphT(t,0,0,0,ballR,1,20,14);                                 // the ball
+    tubeT(t,0,-h*0.22,0,rO,rI,h*0.56,22);                        // cup body
+    taperTubeT(t,0,-h*0.22-h*0.28-lipH/2+0.02,0,rO,lipRI+ (rO-lipRI)*0.0,rO*0.97,lipRI,lipH,22); // snap lip ring at the mouth
+    cylT(t,0,-h-8*f+2,0,rO*0.95,16*f);                           // lower mount block
+    return yUpToSTL(t);
+  }
+  if(j.type==='universal'){
+    const R=ballR+1.0,pinR=Math.max(0.9,ballR*0.30),earW=Math.max(1.6,ballR*0.42),span=R*1.9;
+    cylT(t,0,R*1.55+7*f,0,R*0.95,14*f);                          // upper mount block
+    boxT(t,0,R*1.28,0,span*0.62,R*0.6,R*0.9);                    // upper yoke base
+    boxT(t,-(span/2-earW/2),R*0.72,0,earW,R*1.15,R*0.9);boxT(t,span/2-earW/2,R*0.72,0,earW,R*1.15,R*0.9); // upper ears (pin along X)
+    boxT(t,0,-R*1.28,0,R*0.9,R*0.6,span*0.62);                   // lower yoke base
+    boxT(t,0,-R*0.72,-(span/2-earW/2),R*0.9,R*1.15,earW);boxT(t,0,-R*0.72,span/2-earW/2,R*0.9,R*1.15,earW); // lower ears (pin along Z)
+    sphT(t,0,0,0,R*0.52,1,16,12);                                // centre block
+    boneT(t,[-(span/2+0.8),0,0],[span/2+0.8,0,0],pinR,12);       // cross pin X
+    boneT(t,[0,0,-(span/2+0.8)],[0,0,span/2+0.8],pinR,12);       // cross pin Z
+    cylT(t,0,-R*1.55-7*f,0,R*0.95,14*f);                         // lower mount block
     return yUpToSTL(t);
   }
   if(j.type==='swivel'){
@@ -982,11 +1654,698 @@ function zipStore(files){
   const end=new ArrayBuffer(22),dv=new DataView(end);dv.setUint32(0,0x06054b50,true);dv.setUint16(8,central.length,true);dv.setUint16(10,central.length,true);dv.setUint32(12,offset-cdStart,true);dv.setUint32(16,cdStart,true);chunks.push(new Uint8Array(end));
   return new Blob(chunks,{type:'application/zip'});
 }
-function downloadJoint(j){const blob=stlBlob(jointTris(j));const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=jointFileName(j);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
-function downloadAllJoints(){const defs=jointDefs();try{const files=defs.map(j=>({name:jointFileName(j),data:stlBytes(jointTris(j))}));const blob=zipStore(files);const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='figurelab-joints-'+currentScale+'mm.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}catch(err){defs.forEach((j,i)=>setTimeout(()=>downloadJoint(j),i*300))}}
-(function(){const shortNames={neck:'Neck',chest:'Chest',waist:'Waist',pelvis:'Pelvis',shL:'Sh · L',shR:'Sh · R',elL:'El · L',elR:'El · R',wrL:'Wr · L',wrR:'Wr · R',hipL:'Hip · L',hipR:'Hip · R',kneeL:'Knee · L',kneeR:'Knee · R',ankL:'Ank · L',ankR:'Ank · R'};const jg=document.getElementById('jointGrid');if(jg)jointDefs().forEach(j=>{const b=document.createElement('button');b.textContent=shortNames[j.id]||j.name;b.onclick=()=>downloadJoint(j);jg.appendChild(b)})})();
+function jointBaseName(j){return jointFileName(j).replace(/\.stl$/i,'')}
+async function downloadJoint(j){const s=await serializeTris(jointTris(j),exportFmt,jointBaseName(j));saveBytes(jointBaseName(j)+'.'+s.ext,s.bytes,s.type)}
+function boslSample(type){const j={id:'bosl',name:'BOSL2 '+JOINT_TYPES[type].label,type:type,ball:selectedJoint.ball,clear:selectedJoint.clear,fric:60};j.b=JSON.parse(JSON.stringify(boslOf(selectedJoint)));return j}
+function boslFileName(type){return 'bosl2-'+type+'-'+currentScale+'mm.stl'}
+function boslBaseName(type){return boslFileName(type).replace(/\.stl$/i,'')}
+async function downloadBosl(type){const s=await serializeTris(jointTris(boslSample(type)),exportFmt,boslBaseName(type));saveBytes(boslBaseName(type)+'.'+s.ext,s.bytes,s.type)}
+async function downloadAllBosl(){try{const files=[];for(const tp of CONN_TYPES){const s=await serializeTris(jointTris(boslSample(tp)),exportFmt,boslBaseName(tp));files.push({name:boslBaseName(tp)+'.'+s.ext,data:s.bytes})}const blob=zipStore(files);const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='skellersheller-connectors-'+currentScale+'mm.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}catch(err){CONN_TYPES.forEach((tp,i)=>setTimeout(()=>downloadBosl(tp),i*300))}}
+window.__boslTris=function(){const out={};BOSL_TYPES.forEach(tp=>{out[tp]=jointTris(boslSample(tp)).length});return out};
+window.__connTris=function(){const out={};CONN_TYPES.forEach(tp=>{out[tp]=jointTris(boslSample(tp)).length});return out};
+async function downloadAllJoints(){const defs=jointDefs();try{const files=[];for(const j of defs){const s=await serializeTris(jointTris(j),exportFmt,jointBaseName(j));files.push({name:jointBaseName(j)+'.'+s.ext,data:s.bytes})}const blob=zipStore(files);const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='skellersheller-joints-'+currentScale+'mm.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}catch(err){defs.forEach((j,i)=>setTimeout(()=>downloadJoint(j),i*300))}}
+(function(){const shortNames={neck:'Neck',chest:'Chest',waist:'Waist',pelvis:'Pelvis',shL:'Sh · L',shR:'Sh · R',elL:'El · L',elR:'El · R',wrL:'Wr · L',wrR:'Wr · R',hipL:'Hip · L',hipR:'Hip · R',kneeL:'Knee · L',kneeR:'Knee · R',ankL:'Ank · L',ankR:'Ank · R'};const jg=document.getElementById('jointGrid');if(jg)jointDefs().forEach(j=>{const b=document.createElement('button');b.textContent=shortNames[j.id]||j.name;b.onclick=()=>downloadJoint(j);jg.appendChild(b)});const bg=document.getElementById('boslGrid');if(bg)[['snappin','Snap Pin'],['dovetail','Dovetail'],['halfjoiner','Half Joiner'],['fulljoiner','Full Joiner'],['rabbit','Rabbit Clip'],['rabbitdouble','Rabbit ×2'],['hirth','Hirth'],['magnetic','Magnetic'],['threaded','Threaded'],['bayonet','Bayonet'],['slottab','Slot & Tab'],['frictionpeg','Friction Peg'],['hingepin','Hinge Pin'],['snapball','Snap Ball'],['universal','Universal']].forEach(pair=>{const b=document.createElement('button');b.textContent=pair[1];b.onclick=()=>downloadBosl(pair[0]);bg.appendChild(b)})})();
 
+// ---------- Print prep ----------
+function prepWallMm(){const el=document.getElementById('r-wall');return el?parseFloat(el.value)/10:1.2}
+function prepWall(v){document.getElementById('v-wall').textContent=(v/10).toFixed(1)+' mm';updatePrintPrep()}
+function prepSourceTris(){if(importedSTL)return importedTris();if(figureChosen||started)return assembledTris();return null}
+function hollowTris(tris,wall){
+  const map=new Map(),verts=[],faces=[];
+  const key=v=>Math.round(v[0]*200)+','+Math.round(v[1]*200)+','+Math.round(v[2]*200);
+  tris.forEach(tr=>{const f=tr.map(v=>{const k=key(v);let u=map.get(k);if(u===undefined){u=verts.length;map.set(k,u);verts.push([v[0],v[1],v[2]])}return u});faces.push(f)});
+  const nrm=verts.map(()=>[0,0,0]);
+  faces.forEach(f=>{const a=verts[f[0]],b=verts[f[1]],c=verts[f[2]];const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;f.forEach(u=>{nrm[u][0]+=nx;nrm[u][1]+=ny;nrm[u][2]+=nz})});
+  const inner=verts.map((v,i)=>{const l=Math.hypot(nrm[i][0],nrm[i][1],nrm[i][2])||1;return [v[0]-nrm[i][0]/l*wall,v[1]-nrm[i][1]/l*wall,v[2]-nrm[i][2]/l*wall]});
+  const out=tris.slice();
+  faces.forEach(f=>out.push([inner[f[0]],inner[f[2]],inner[f[1]]]));
+  return out;
+}
+const ORIENT_CANDS=[
+ {label:'As modelled',fn:v=>[v[0],v[1],v[2]]},
+ {label:'Tipped forward',fn:v=>[v[0],-v[2],v[1]]},
+ {label:'Tipped back',fn:v=>[v[0],v[2],-v[1]]},
+ {label:'On side — L',fn:v=>[-v[2],v[1],v[0]]},
+ {label:'On side — R',fn:v=>[v[2],v[1],-v[0]]},
+];
+function regroundTris(tris){const bb=trisBBox(tris),cx=(bb.min[0]+bb.max[0])/2,cy=(bb.min[1]+bb.max[1])/2;return tris.map(tr=>tr.map(v=>[v[0]-cx,v[1]-cy,v[2]-bb.min[2]]))}
+function autoOrientTris(tris){
+  let best=null;
+  ORIENT_CANDS.forEach(c=>{
+    const t=regroundTris(tris.map(tr=>tr.map(c.fn)));
+    const bb=trisBBox(t),tol=Math.max(1.5,bb.h*0.04);
+    let mnx=1e30,mxx=-1e30,mny=1e30,mxy=-1e30,cnt=0;
+    t.forEach(tr=>tr.forEach(v=>{if(v[2]<=tol){mnx=Math.min(mnx,v[0]);mxx=Math.max(mxx,v[0]);mny=Math.min(mny,v[1]);mxy=Math.max(mxy,v[1]);cnt++}}));
+    const contact=cnt?(mxx-mnx)*(mxy-mny):0,score=contact/Math.max(1,bb.h);
+    if(!best||score>best.score)best={tris:t,label:c.label,score:score};
+  });
+  return best;
+}
+function boxZ(t,cx,cy,cz,w,d,h){const x0=cx-w/2,x1=cx+w/2,y0=cy-d/2,y1=cy+d/2,z0=cz-h/2,z1=cz+h/2;const F=(a,b,c,dd)=>{pushTri(t,a,b,c);pushTri(t,a,c,dd)};F([x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]);F([x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0]);F([x1,y0,z1],[x1,y1,z1],[x1,y1,z0],[x1,y0,z0]);F([x0,y0,z0],[x0,y1,z0],[x0,y1,z1],[x0,y0,z1]);F([x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0]);F([x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1])}
+function supportTris(tris,spacing){
+  const cells=new Map();
+  tris.forEach(tr=>{const n=triN(tr[0],tr[1],tr[2]);if(n[2]>-0.45)return;const cx=(tr[0][0]+tr[1][0]+tr[2][0])/3,cy=(tr[0][1]+tr[1][1]+tr[2][1])/3,cz=(tr[0][2]+tr[1][2]+tr[2][2])/3;if(cz<4)return;const k=Math.floor(cx/spacing)+','+Math.floor(cy/spacing);let cell=cells.get(k);if(!cell){cell={sx:0,sy:0,n:0,minZ:1e30};cells.set(k,cell)}cell.sx+=cx;cell.sy+=cy;cell.n++;cell.minZ=Math.min(cell.minZ,cz)});
+  const out=[];
+  cells.forEach(cell=>{const top=cell.minZ-0.3;if(top<2)return;boxZ(out,cell.sx/cell.n,cell.sy/cell.n,top/2,3.2,3.2,top)});
+  return out;
+}
+async function downloadSupports(){
+  const meta=document.getElementById('stlMeta');
+  const src=prepSourceTris();if(!src){if(meta)meta.textContent='Choose a template or import a model first.';return}
+  const tris=document.getElementById('ppOrient')?.checked?autoOrientTris(src).tris:src;
+  const sup=supportTris(tris,parseFloat(document.getElementById('ppSupSpacing')?.value)||22);
+  if(!sup.length){if(meta)meta.textContent='No overhangs need supports.';return}
+  const base='skellersheller-supports-'+currentScale+'mm';
+  const s=await downloadTrisAs(sup,base,exportFmt);
+  if(meta)meta.innerHTML=`<b style="color:var(--ink)">${base}.${s.ext}</b> — ${sup.length.toLocaleString()} triangles · ${Math.round(sup.length/12)} pillars.`;
+}
+function updatePrintPrep(){
+  try{
+    const fEl=document.getElementById('ppFilament');if(!fEl)return;
+    const tris=prepSourceTris();
+    const badge=document.getElementById('ppWallBadge');
+    if(!tris||!tris.length){fEl.textContent='—';document.getElementById('ppWeight').textContent='—';document.getElementById('ppTime').textContent='—';if(badge){badge.textContent='—';badge.className='badge ok'}return}
+    const hollow=document.getElementById('ppHollow')?.checked,wall=prepWallMm();
+    const volSolid=trisVolume(tris),area=trisArea(tris);
+    const vol=hollow?Math.min(volSolid,area*wall):volSolid;
+    const matTxt=document.getElementById('matSel')?.value||'PLA';
+    const density=/PETG/.test(matTxt)?1.27:/ABS/.test(matTxt)?1.05:/Resin/.test(matTxt)?1.15:/TPU/.test(matTxt)?1.21:1.24;
+    const grams=vol/1000*density;
+    const filM=vol/(Math.PI*0.875*0.875)/1000;
+    fEl.textContent=filM.toFixed(1);
+    document.getElementById('ppWeight').textContent=grams.toFixed(0);
+    let hrs;
+    if(/Resin/.test(matTxt)){const bb=trisBBox(tris);hrs=(bb.h/0.05)*3/3600}else hrs=vol/(9*3600);
+    document.getElementById('ppTime').textContent=hrs<1?Math.max(1,Math.round(hrs*60))+' min':hrs.toFixed(1)+' h';
+    if(badge){
+      if(hollow){const nozzle=/0\.2/.test(document.getElementById('printerSel')?.value||'')?0.2:/Resin/.test(matTxt)?0.05:0.4;const ok=wall>=2*nozzle;badge.textContent=wall.toFixed(1)+' mm '+(ok?'OK':'thin');badge.className='badge '+(ok?'ok':'warn')}
+      else{const est=area>0?2*volSolid/area:0;const ok=est>=1.2;badge.textContent='≈ '+est.toFixed(1)+' mm '+(ok?'OK':'thin');badge.className='badge '+(ok?'ok':'warn')}
+    }
+    if(!document.getElementById('ppOrient')?.checked){const o=document.getElementById('ppOrientVal');if(o)o.textContent='As modelled'}
+  }catch(e){/* print prep is advisory only */}
+}
+// ---------- Cut tool ----------
+let cut={axis:'z',pos:0.5,pieces:null,srcName:'',plane:null};
+const CUT_JOINT_Z={neck:0.80,chest:0.637,waist:0.506,shL:0.743,shR:0.743,elL:0.563,elR:0.563,wrL:0.40,wrR:0.40,hipL:0.408,hipR:0.408,kneeL:0.212,kneeR:0.212,ankL:0.041,ankR:0.041,toe:0.02};
+const AXIS_IDX={x:0,y:1,z:2};
+function sanitizeName(s){return (s||'model').replace(/\.(stl|obj|glb|gltf|ply|3mf|fbx)$/i,'').replace(/[^\w-]+/g,'-').replace(/^-+|-+$/g,'')||'model'}
+function cutSourceTris(){
+  if(importedSTL)return{tris:importedTris(),name:importedSTL.name};
+  if(typeof sculptKind!=='undefined'&&sculptKind==='shell'&&sculptMesh){const raw=collectSceneRaw();if(raw.length)return{tris:applySceneTransform(raw,sceneTransform(raw)),name:'Figure shell (sculpted)'}}
+  return{tris:assembledTris(),name:(templates.find(t=>t.id===currentTemplate)?.name||'Figure')+' figure'};
+}
+function enterCut(){exitSculpt();dismissStart();if(!cut.pieces)resetCut();renderCutPieces();showCutPlane()}
+function resetCut(){const s=cutSourceTris();cut.srcName=s.name;cut.pieces=[{name:sanitizeName(s.name),tris:s.tris}];const el=document.getElementById('cutSource');if(el)el.textContent=s.name+' · '+s.tris.length.toLocaleString()+' tris';syncCutPieceSel();renderCutPieces();showCutPlane();const m=document.getElementById('cutMeta');if(m)m.textContent=''}
+function syncCutPieceSel(){const sel=document.getElementById('cutPieceSel');if(!sel||!cut.pieces)return;const cur=Math.min(sel.selectedIndex<0?0:sel.selectedIndex,cut.pieces.length-1);sel.innerHTML='';cut.pieces.forEach((p,i)=>{const o=document.createElement('option');o.value=i;o.textContent=p.name+' · '+p.tris.length.toLocaleString()+' tris';sel.appendChild(o)});sel.selectedIndex=Math.max(0,cur);sel.onchange=()=>showCutPlane()}
+function cutSetAxis(btn,axis){cut.axis=axis;document.querySelectorAll('#cutAxisSeg button').forEach(b=>b.classList.toggle('on',b===btn));showCutPlane()}
+function cutSetPos(v){cut.pos=v/100;document.getElementById('v-cutpos').textContent=v+'%';showCutPlane()}
+function cutAtJoint(){const sel=document.getElementById('cutJointSel');const frac=CUT_JOINT_Z[sel?sel.value:'neck']||0.5;cut.axis='z';document.querySelectorAll('#cutAxisSeg button').forEach(b=>b.classList.toggle('on',b.textContent==='Z'));cut.pos=frac;const r=document.getElementById('r-cutpos');if(r)r.value=Math.round(frac*100);document.getElementById('v-cutpos').textContent=Math.round(frac*100)+'%';doCut()}
+function clipAxis(poly,axis,c,below){const out=[];for(let i=0;i<poly.length;i++){const cur=poly[i],nxt=poly[(i+1)%poly.length];const cin=below?cur[axis]<=c+1e-9:cur[axis]>=c-1e-9,nin=below?nxt[axis]<=c+1e-9:nxt[axis]>=c-1e-9;if(cin)out.push(cur);if(cin!==nin){const t=(c-cur[axis])/((nxt[axis]-cur[axis])||1e-12);out.push([cur[0]+(nxt[0]-cur[0])*t,cur[1]+(nxt[1]-cur[1])*t,cur[2]+(nxt[2]-cur[2])*t])}}return out}
+function splitTrisAt(tris,axis,c){
+  const below=[],above=[],cross=[];
+  const fanCap=(target,flip)=>{
+    if(cross.length<3)return;
+    const cen=[0,0,0];cross.forEach(p=>{cen[0]+=p[0];cen[1]+=p[1];cen[2]+=p[2]});cen[0]/=cross.length;cen[1]/=cross.length;cen[2]/=cross.length;
+    const others=[0,1,2].filter(a=>a!==axis),u=others[0],v=others[1];
+    const pts=cross.slice().sort((a,b)=>Math.atan2(a[v]-cen[v],a[u]-cen[u])-Math.atan2(b[v]-cen[v],b[u]-cen[u]));
+    for(let i=0;i<pts.length;i++){const p1=pts[i],p2=pts[(i+1)%pts.length];const tr=flip?[cen,p2,p1]:[cen,p1,p2];if(triArea2(tr)>1e-12)target.push(tr)}
+  };
+  tris.forEach(tr=>{
+    [true,false].forEach(b=>{
+      const poly=clipAxis(tr,axis,c,b);
+      if(b)tr.forEach((p,i)=>{const q=tr[(i+1)%3];if((p[axis]-c)*(q[axis]-c)<0){const t=(c-p[axis])/((q[axis]-p[axis])||1e-12);cross.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t,p[2]+(q[2]-p[2])*t])}});
+      if(poly.length>=3)for(let i=1;i+1<poly.length;i++){const t=[poly[0],poly[i],poly[i+1]];if(triArea2(t)>1e-14)(b?below:above).push(t)}
+    });
+  });
+  const seen=new Set(),uniq=[];
+  cross.forEach(p=>{const k=p.map(x=>x.toFixed(2)).join(',');if(!seen.has(k)){seen.add(k);uniq.push(p)}});
+  const saved=cross.length;cross.length=0;uniq.forEach(p=>cross.push(p));
+  if(cross.length>=3){fanCap(below,axis===1);fanCap(above,axis!==1)}
+  return{below:below,above:above,capPts:saved};
+}
+function cutJoinerTris(pieceBB,c,axis){
+  const type=document.getElementById('cutJoinerSel')?.value;if(!type)return null;
+  const sample={id:'cut',name:'Cut',type:type,ball:selectedJoint.ball,clear:selectedJoint.clear,fric:60};
+  sample.b=JSON.parse(JSON.stringify(boslOf(selectedJoint)));
+  let jt=jointTris(sample);
+  const rot=axis==='x'?(v=>[v[2],v[1],-v[0]]):axis==='y'?(v=>[v[0],-v[2],v[1]]):(v=>v);
+  jt=jt.map(tr=>tr.map(rot));
+  const jb=trisBBox(jt),ai=AXIS_IDX[axis];
+  const target=[(pieceBB.min[0]+pieceBB.max[0])/2,(pieceBB.min[1]+pieceBB.max[1])/2,(pieceBB.min[2]+pieceBB.max[2])/2];target[ai]=c;
+  const jc=[(jb.min[0]+jb.max[0])/2,(jb.min[1]+jb.max[1])/2,(jb.min[2]+jb.max[2])/2];
+  const d=[target[0]-jc[0],target[1]-jc[1],target[2]-jc[2]];
+  return jt.map(tr=>tr.map(v=>[v[0]+d[0],v[1]+d[1],v[2]+d[2]]));
+}
+function doCut(){
+  if(!cut.pieces)resetCut();
+  const sel=document.getElementById('cutPieceSel');const idx=sel?sel.selectedIndex:0;
+  const piece=cut.pieces[idx];if(!piece||!piece.tris.length)return;
+  const ai=AXIS_IDX[cut.axis],bb=trisBBox(piece.tris);
+  const c=bb.min[ai]+cut.pos*(bb.max[ai]-bb.min[ai]);
+  const parts=splitTrisAt(piece.tris,ai,c);
+  const jt=cutJoinerTris(bb,c,cut.axis);
+  if(jt)jt.forEach(tr=>{const cen=(tr[0][ai]+tr[1][ai]+tr[2][ai])/3;(cen<=c?parts.below:parts.above).push(tr)});
+  const suffix=cut.axis==='z'?['-low','-high']:cut.axis==='x'?['-left','-right']:['-front','-back'];
+  const a={name:piece.name+suffix[0],tris:parts.below},b={name:piece.name+suffix[1],tris:parts.above};
+  cut.pieces.splice(idx,1,a,b);
+  syncCutPieceSel();renderCutPieces();showCutPlane();
+  const m=document.getElementById('cutMeta');if(m)m.innerHTML=`<b style="color:var(--ink)">${escHtml(piece.name)}</b> cut at ${cut.axis.toUpperCase()} ${c.toFixed(1)} mm → ${a.tris.length.toLocaleString()} + ${b.tris.length.toLocaleString()} tris${jt?' · joiner added':''}.`;
+}
+function renderCutPieces(){
+  const el=document.getElementById('cutPieces');if(!el)return;el.innerHTML='';
+  (cut.pieces||[]).forEach((p,i)=>{const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;align-items:center';row.innerHTML=`<span style="flex:1;font-size:13px"><b>${escHtml(p.name)}</b> · ${p.tris.length.toLocaleString()} tris</span>`;const b=document.createElement('button');b.className='btn';b.textContent='Download ↓';b.onclick=()=>downloadPiece(i);row.appendChild(b);el.appendChild(row)});
+}
+async function downloadPiece(i){const p=(cut.pieces||[])[i];if(!p)return;await downloadTrisAs(p.tris,'skellersheller-'+sanitizeName(p.name),exportFmt)}
+async function downloadAllPieces(){if(!cut.pieces||!cut.pieces.length)return;try{const files=[];for(const p of cut.pieces){const s=await serializeTris(p.tris,exportFmt,p.name);files.push({name:'skellersheller-'+sanitizeName(p.name)+'.'+s.ext,data:s.bytes})}const blob=zipStore(files);const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='skellersheller-pieces-'+currentScale+'mm.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}catch(err){(cut.pieces||[]).forEach((p,i)=>setTimeout(()=>downloadPiece(i),i*300))}}
+function removeCutPlane(){if(cut.plane&&typeof scene!=='undefined'&&scene){scene.remove(cut.plane);cut.plane.geometry.dispose();cut.plane.material.dispose();cut.plane=null}}
+function showCutPlane(){
+  if(typeof THREE==='undefined'||typeof scene==='undefined'||!scene)return;
+  removeCutPlane();
+  const sel=document.getElementById('cutPieceSel');
+  let target=null;
+  if(importedMesh&&importedSTL)target=importedMesh;
+  else if(typeof sculptMesh!=='undefined'&&sculptMesh&&sculptKind==='shell')target=sculptMesh;
+  else if(figure.root)target=figure.root;
+  if(!target)return;
+  try{
+    const box=new THREE.Box3().setFromObject(target),size=new THREE.Vector3(),cen=new THREE.Vector3();
+    box.getSize(size);box.getCenter(cen);if(!(size.x>0||size.y>0||size.z>0))return;
+    const matP=new THREE.MeshBasicMaterial({color:0xff5a1f,transparent:true,opacity:0.32,side:THREE.DoubleSide,depthWrite:false});
+    let geo,mesh;
+    if(cut.axis==='z'){geo=new THREE.PlaneGeometry(size.x*1.15,size.z*1.15);mesh=new THREE.Mesh(geo,matP);mesh.rotation.x=-Math.PI/2;mesh.position.set(cen.x,box.min.y+cut.pos*size.y,cen.z)}
+    else if(cut.axis==='x'){geo=new THREE.PlaneGeometry(size.z*1.15,size.y*1.15);mesh=new THREE.Mesh(geo,matP);mesh.rotation.y=Math.PI/2;mesh.position.set(box.min.x+cut.pos*size.x,cen.y,cen.z)}
+    else{geo=new THREE.PlaneGeometry(size.x*1.15,size.y*1.15);mesh=new THREE.Mesh(geo,matP);mesh.position.set(cen.x,cen.y,box.max.z-cut.pos*size.z)}
+    mesh.renderOrder=998;cut.plane=mesh;scene.add(mesh);
+  }catch(e){/* preview unavailable in 2D fallback */}
+}
+window.__cutInfo=function(){return{srcName:cut.srcName,pieces:(cut.pieces||[]).map(p=>({name:p.name,tris:p.tris.length}))}};
+window.__doCut=function(axis,pos){if(axis){cut.axis=axis}if(typeof pos==='number')cut.pos=pos;if(!cut.pieces)resetCut();doCut();return window.__cutInfo()};
+// ---------- Editor tools (recolor / hinge / smart split / curve split / resize / keychain) ----------
+// Pure geometry core first (no DOM / THREE) so it can be exercised headlessly.
+function edWeld(tris,tol){
+  const map=new Map(),verts=[],faces=[];
+  const key=v=>Math.round(v[0]/tol)+','+Math.round(v[1]/tol)+','+Math.round(v[2]/tol);
+  tris.forEach(tr=>{const f=tr.map(v=>{const k=key(v);let u=map.get(k);if(u===undefined){u=verts.length;map.set(k,u);verts.push([v[0],v[1],v[2]])}return u});faces.push(f)});
+  return {verts:verts,faces:faces};
+}
+function edFaceNormals(verts,faces){
+  return faces.map(f=>{const a=verts[f[0]],b=verts[f[1]],c=verts[f[2]];const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;const l=Math.hypot(nx,ny,nz)||1;return [nx/l,ny/l,nz/l]});
+}
+function edEdgeMap(faces){
+  const em=new Map();
+  faces.forEach((f,fi)=>{for(let e=0;e<3;e++){const a=f[e],b=f[(e+1)%3],k=a<b?a+'_'+b:b+'_'+a;let arr=em.get(k);if(!arr){arr=[];em.set(k,arr)}arr.push(fi)}});
+  return em;
+}
+function edFlood(tris,start,angleDeg){
+  if(!tris.length||start<0||start>=tris.length)return [];
+  const bb=trisBBox(tris),diag=Math.hypot(bb.w,bb.d,bb.h)||1;
+  const w=edWeld(tris,Math.max(1e-6,diag/4000)),nrm=edFaceNormals(w.verts,w.faces),em=edEdgeMap(w.faces);
+  const cosTol=Math.cos(angleDeg*Math.PI/180),seen=new Uint8Array(tris.length),queue=[start];seen[start]=1;const out=[];
+  while(queue.length){const fi=queue.pop();out.push(fi);const f=w.faces[fi],nf=nrm[fi];
+    for(let e=0;e<3;e++){const a=f[e],b=f[(e+1)%3],k=a<b?a+'_'+b:b+'_'+a;const arr=em.get(k)||[];for(let q=0;q<arr.length;q++){const gi=arr[q];if(seen[gi])continue;const ng=nrm[gi];if(nf[0]*ng[0]+nf[1]*ng[1]+nf[2]*ng[2]>=cosTol){seen[gi]=1;queue.push(gi)}}}}
+  return out;
+}
+function edComponents(tris){
+  const bb=trisBBox(tris),diag=Math.hypot(bb.w,bb.d,bb.h)||1;
+  const w=edWeld(tris,Math.max(1e-6,diag/4000));
+  const parent=new Int32Array(w.verts.length);for(let i=0;i<parent.length;i++)parent[i]=i;
+  const find=x=>{while(parent[x]!==x){parent[x]=parent[parent[x]];x=parent[x]}return x};
+  w.faces.forEach(f=>{const r=find(f[0]);[f[1],f[2]].forEach(u=>{const ru=find(u);if(ru!==r)parent[ru]=r})});
+  const comps=new Map();w.faces.forEach((f,fi)=>{const r=find(f[0]);if(!comps.has(r))comps.set(r,[]);comps.get(r).push(fi)});
+  return Array.from(comps.values()).sort((a,b)=>b.length-a.length);
+}
+function edCreaseComponents(tris,angleDeg){
+  const bb=trisBBox(tris),diag=Math.hypot(bb.w,bb.d,bb.h)||1;
+  const w=edWeld(tris,Math.max(1e-6,diag/4000)),nrm=edFaceNormals(w.verts,w.faces),em=edEdgeMap(w.faces);
+  const parent=new Int32Array(w.faces.length);for(let i=0;i<parent.length;i++)parent[i]=i;
+  const find=x=>{while(parent[x]!==x){parent[x]=parent[parent[x]];x=parent[x]}return x};
+  const cosTol=Math.cos(angleDeg*Math.PI/180);
+  em.forEach(arr=>{if(arr.length<2)return;for(let i=0;i<arr.length;i++)for(let j=i+1;j<arr.length;j++){const a=arr[i],b=arr[j],na=nrm[a],nb=nrm[b];if(na[0]*nb[0]+na[1]*nb[1]+na[2]*nb[2]>=cosTol){const ra=find(a),rb=find(b);if(ra!==rb)parent[rb]=ra}}});
+  const comps=new Map();for(let fi=0;fi<w.faces.length;fi++){const r=find(fi);if(!comps.has(r))comps.set(r,[]);comps.get(r).push(fi)}
+  return Array.from(comps.values()).sort((a,b)=>b.length-a.length);
+}
+// Split tris by a scalar field s(v): neg side s<=0, pos side s>=0. Both sides fan-capped
+// along the s=0 crossing points. capU/capV span the cap plane, capN points neg->pos.
+function edSplitField(tris,colors,sFn,capU,capV,capN){
+  const clip=(pts,sv,keepNeg)=>{
+    const out=[];
+    for(let i=0;i<pts.length;i++){const cur=pts[i],nxt=pts[(i+1)%pts.length],sc=sv[i],sn=sv[(i+1)%sv.length];
+      const cin=keepNeg?sc<=1e-12:sc>=-1e-12,nin=keepNeg?sn<=1e-12:sn>=-1e-12;
+      if(cin)out.push(cur);
+      if(cin!==nin){const t=sc/((sc-sn)||1e-12);out.push([cur[0]+(nxt[0]-cur[0])*t,cur[1]+(nxt[1]-cur[1])*t,cur[2]+(nxt[2]-cur[2])*t])}}
+    return out;
+  };
+  const neg={tris:[],colors:[]},pos={tris:[],colors:[]},cross=[];
+  tris.forEach((tr,ti)=>{
+    const sv=tr.map(v=>sFn(v));
+    for(let e=0;e<3;e++){const sc=sv[e],sn=sv[(e+1)%3];if(sc*sn<0){const a=tr[e],b=tr[(e+1)%3],t=sc/((sc-sn)||1e-12);cross.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t])}}
+    [true,false].forEach(keepNeg=>{
+      const poly=clip(tr,sv,keepNeg),tgt=keepNeg?neg:pos;
+      if(poly.length>=3)for(let i=1;i+1<poly.length;i++){const t=[poly[0],poly[i],poly[i+1]];if(triArea2(t)>1e-14){tgt.tris.push(t);tgt.colors.push(colors?colors[ti]:null)}}
+    });
+  });
+  const seen=new Set(),uniq=[];
+  cross.forEach(p=>{const k=p.map(x=>x.toFixed(2)).join(',');if(!seen.has(k)){seen.add(k);uniq.push(p)}});
+  if(uniq.length>=3){
+    const cen=[0,0,0];uniq.forEach(p=>{cen[0]+=p[0];cen[1]+=p[1];cen[2]+=p[2]});cen[0]/=uniq.length;cen[1]/=uniq.length;cen[2]/=uniq.length;
+    const pts=uniq.slice().sort((a,b)=>{const aa=Math.atan2((a[0]-cen[0])*capV[0]+(a[1]-cen[1])*capV[1]+(a[2]-cen[2])*capV[2],(a[0]-cen[0])*capU[0]+(a[1]-cen[1])*capU[1]+(a[2]-cen[2])*capU[2]);const ab=Math.atan2((b[0]-cen[0])*capV[0]+(b[1]-cen[1])*capV[1]+(b[2]-cen[2])*capV[2],(b[0]-cen[0])*capU[0]+(b[1]-cen[1])*capU[1]+(b[2]-cen[2])*capU[2]);return aa-ab});
+    const fan=(tgt,wantNeg)=>{
+      const trisOut=[];
+      for(let i=0;i<pts.length;i++){const p1=pts[i],p2=pts[(i+1)%pts.length];trisOut.push([cen,p1,p2])}
+      if(trisOut.length){const n=triN(trisOut[0][0],trisOut[0][1],trisOut[0][2]);const d=n[0]*capN[0]+n[1]*capN[1]+n[2]*capN[2];const flip=wantNeg?(d<0):(d>0);if(flip)trisOut.forEach(t=>{const tmp=t[1];t[1]=t[2];t[2]=tmp})}
+      trisOut.forEach(t=>{if(triArea2(t)>1e-12){tgt.tris.push(t);tgt.colors.push(null)}});
+    };
+    fan(neg,true);fan(pos,false);
+  }
+  return {neg:neg,pos:pos,capPts:uniq.length};
+}
+function edAxisBasis(axis){const U=[0,0,0],V=[0,0,0],N=[0,0,0];N[axis]=1;const o=[0,1,2].filter(a=>a!==axis);U[o[0]]=1;V[o[1]]=1;return{U:U,V:V,N:N}}
+function edCurveSFn(pts,U,W,diag){
+  const ext=[];
+  const extPt=(p,dir,k)=>[p[0]+dir[0]*k,p[1]+dir[1]*k,p[2]+dir[2]*k];
+  if(pts.length>=2){
+    const d0=[pts[0][0]-pts[1][0],pts[0][1]-pts[1][1],pts[0][2]-pts[1][2]],l0=Math.hypot(d0[0],d0[1],d0[2])||1;
+    const d1=[pts[pts.length-1][0]-pts[pts.length-2][0],pts[pts.length-1][1]-pts[pts.length-2][1],pts[pts.length-1][2]-pts[pts.length-2][2]],l1=Math.hypot(d1[0],d1[1],d1[2])||1;
+    ext.push(extPt(pts[0],[d0[0]/l0,d0[1]/l0,d0[2]/l0],diag*1.5));
+    pts.forEach(p=>ext.push(p));
+    ext.push(extPt(pts[pts.length-1],[d1[0]/l1,d1[1]/l1,d1[2]/l1],diag*1.5));
+  } else pts.forEach(p=>ext.push(p));
+  const P=ext.map(p=>[p[0]*U[0]+p[1]*U[1]+p[2]*U[2],p[0]*W[0]+p[1]*W[1]+p[2]*W[2]]);
+  return v=>{
+    const x=v[0]*U[0]+v[1]*U[1]+v[2]*U[2],y=v[0]*W[0]+v[1]*W[1]+v[2]*W[2];
+    let best=1e30,sign=1;
+    for(let i=0;i+1<P.length;i++){const ax=P[i][0],ay=P[i][1],bx=P[i+1][0],by=P[i+1][1];const dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy||1e-12;let t=((x-ax)*dx+(y-ay)*dy)/L2;t=Math.max(0,Math.min(1,t));const px=ax+dx*t,py=ay+dy*t;const dd=(x-px)*(x-px)+(y-py)*(y-py);if(dd<best){best=dd;const cr=dx*(y-ay)-dy*(x-ax);sign=cr>=0?1:-1}}
+    return sign*Math.sqrt(best);
+  };
+}
+function edSmoothCurve(pts){
+  if(pts.length<3)return pts.slice();
+  const out=[pts[0]];const sub=4;
+  for(let i=0;i+1<pts.length;i++){
+    const p0=pts[Math.max(0,i-1)],p1=pts[i],p2=pts[i+1],p3=pts[Math.min(pts.length-1,i+2)];
+    for(let j=(i===0?0:1);j<=sub;j++){const t=j/sub,t2=t*t,t3=t2*t;
+      out.push([0.5*((2*p1[0])+(-p0[0]+p2[0])*t+(2*p0[0]-5*p1[0]+4*p2[0]-p3[0])*t2+(-p0[0]+3*p1[0]-3*p2[0]+p3[0])*t3),
+                0.5*((2*p1[1])+(-p0[1]+p2[1])*t+(2*p0[1]-5*p1[1]+4*p2[1]-p3[1])*t2+(-p0[1]+3*p1[1]-3*p2[1]+p3[1])*t3),
+                0.5*((2*p1[2])+(-p0[2]+p2[2])*t+(2*p0[2]-5*p1[2]+4*p2[2]-p3[2])*t2+(-p0[2]+3*p1[2]-3*p2[2]+p3[2])*t3)]);}
+  }
+  return out;
+}
+const ED_STEEL=0x8a8f9a;
+function edHingeParts(tris,colors,axis,frac){
+  const bb=trisBBox(tris),c=bb.min[axis]+frac*(bb.max[axis]-bb.min[axis]);
+  const basis=edAxisBasis(axis);
+  const parts=edSplitField(tris,colors,v=>v[axis]-c,basis.U,basis.V,basis.N);
+  const others=[0,1,2].filter(a=>a!==axis);
+  const uAx=others[(bb.max[others[1]]-bb.min[others[1]])>(bb.max[others[0]]-bb.min[others[0]])?1:0],vAx=others[1-uAx];
+  const uMin=bb.min[uAx]+(bb.max[uAx]-bb.min[uAx])*0.12,uMax=bb.max[uAx]-(bb.max[uAx]-bb.min[uAx])*0.12;
+  const vPos=bb.min[vAx]+Math.min(2.5,(bb.max[vAx]-bb.min[vAx])*0.08);
+  const pinR=1.5,knR=2.9;
+  const mkPt=(u)=>{const p=[0,0,0];p[axis]=c;p[uAx]=u;p[vAx]=vPos;return p};
+  const segs=[[uMin,uMin+(uMax-uMin)*0.30,parts.neg],[uMin+(uMax-uMin)*0.36,uMin+(uMax-uMin)*0.64,parts.pos],[uMin+(uMax-uMin)*0.70,uMax,parts.neg]];
+  segs.forEach(sg=>{const kt=[];tubeAlongT(kt,mkPt(sg[0]),mkPt(sg[1]),knR,pinR+0.35,18);kt.forEach(tr=>{sg[2].tris.push(tr);sg[2].colors.push(ED_STEEL)})});
+  const pin={tris:[],colors:[]};const pt=[];cylAlongT(pt,mkPt(uMin-3),mkPt(uMax+3),pinR,pinR,14);pt.forEach(tr=>{pin.tris.push(tr);pin.colors.push(ED_STEEL)});
+  [uMin-3,uMax+3].forEach(u=>{const ct=[];const a=mkPt(u),b=mkPt(u+(u<uMin? -1.2:1.2));cylAlongT(ct,a,b,pinR+0.9,pinR+0.9,14);ct.forEach(tr=>{pin.tris.push(tr);pin.colors.push(ED_STEEL)})});
+  return {a:parts.neg,b:parts.pos,pin:pin,c:c};
+}
+function edKeychainTris(tris,diaInner){
+  if(!tris.length)return [];
+  const bb=trisBBox(tris),t=[];
+  const tube=Math.max(1.6,Math.min(3.0,diaInner*0.22)),R=diaInner/2+tube;
+  const cx=(bb.min[0]+bb.max[0])/2,cy=(bb.min[1]+bb.max[1])/2;
+  const bossR=tube*1.6,bossTop=bb.max[2]+tube*1.1;
+  cylAlongT(t,[cx,cy,bb.max[2]-2],[cx,cy,bossTop],bossR,bossR,20);
+  torusT(t,cx,cy,bossTop+R*0.55,R,tube,30,12);
+  return t;
+}
+function edSmartSplitParts(tris,colors){
+  let comps=edComponents(tris),method='separate solids';
+  if(comps.length<2){method='';for(const ang of [55,40,28]){const cc=edCreaseComponents(tris,ang);if(cc.length>=2){comps=cc;method='natural creases (≤ '+ang+'°)';break}}}
+  if(comps.length<2)return {parts:null,method:'none',pegs:0};
+  const minKeep=Math.max(10,Math.floor(tris.length*0.004));
+  const big=comps.filter(c=>c.length>=minKeep),small=comps.filter(c=>c.length<minKeep);
+  const groups=big.slice(0,24);
+  if(small.length||big.length>24){const rest=[];small.forEach(c=>c.forEach(i=>rest.push(i)));big.slice(24).forEach(c=>c.forEach(i=>rest.push(i)));if(rest.length)groups.push(rest)}
+  if(groups.length<2)return {parts:null,method:'none',pegs:0};
+  const parts=groups.map((idxs,gi)=>{
+    const pt=[],pc=[];
+    idxs.forEach(i=>{pt.push(tris[i]);pc.push(colors?colors[i]:null)});
+    return {name:'part-'+(gi+1),tris:pt,colors:pc,pegs:0};
+  });
+  // auto pegs where two parts nearly touch: peg on the smaller, socket collar on the larger
+  let pegCount=0;
+  const samples=parts.map(p=>{const vs=[];const step=Math.max(1,Math.floor(p.tris.length/220));for(let i=0;i<p.tris.length;i+=step)for(let k=0;k<3;k++)vs.push(p.tris[i][k]);return vs});
+  for(let i=0;i<parts.length&&pegCount<12;i++)for(let j=i+1;j<parts.length&&pegCount<12;j++){
+    let bd=1e30,pa=null,pb=null;
+    const A=samples[i],B=samples[j];
+    for(let a=0;a<A.length;a++)for(let b=0;b<B.length;b++){const p=A[a],q=B[b],dd=(p[0]-q[0])*(p[0]-q[0])+(p[1]-q[1])*(p[1]-q[1])+(p[2]-q[2])*(p[2]-q[2]);if(dd<bd){bd=dd;pa=p;pb=q}}
+    if(!pa||Math.sqrt(bd)>2.5)continue;
+    const dir=[pb[0]-pa[0],pb[1]-pa[1],pb[2]-pa[2]];const dl=Math.hypot(dir[0],dir[1],dir[2]);
+    const d=dl>1e-6?[dir[0]/dl,dir[1]/dl,dir[2]/dl]:[0,0,1];
+    const mid=[(pa[0]+pb[0])/2,(pa[1]+pb[1])/2,(pa[2]+pb[2])/2];
+    const small=parts[i].tris.length<=parts[j].tris.length?parts[i]:parts[j],large=small===parts[i]?parts[j]:parts[i];
+    const pegT=[];cylAlongT(pegT,[mid[0]-d[0]*4,mid[1]-d[1]*4,mid[2]-d[2]*4],[mid[0]+d[0]*4,mid[1]+d[1]*4,mid[2]+d[2]*4],1.6,1.6,14);
+    pegT.forEach(tr=>{small.tris.push(tr);small.colors.push(null)});
+    const sockT=[];tubeAlongT(sockT,[mid[0]-d[0]*1,mid[1]-d[1]*1,mid[2]-d[2]*1],[mid[0]+d[0]*3.5,mid[1]+d[1]*3.5,mid[2]+d[2]*3.5],2.7,1.95,16);
+    sockT.forEach(tr=>{large.tris.push(tr);large.colors.push(null)});
+    small.pegs++;pegCount++;
+  }
+  return {parts:parts,method:method,pegs:pegCount};
+}
+// ---------- Editor UI state ----------
+let ed={active:false,tris:null,colors:null,srcName:'',srcKind:null,selTris:[],undoStack:[],angle:35,mesh:null,view:null,pieces:[],keyOn:false,keyDia:14,keyTris:[],draw:false,curvePts:[],curveBasis:null,curveGroup:null,hingeAxis:'z',hingePos:0.5,stale:true,downPos:null,figVis:true};
+const ED_BASE=0x9fb2c8,ED_ACCENT=0xff5a1f;
+function edMeta(msg){const el=document.getElementById('edMeta');if(el)el.textContent=msg}
+function edCapture(manual){
+  const s=cutSourceTris();
+  ed.tris=s.tris;ed.srcName=s.name;ed.srcKind=importedSTL?'import':'figure';
+  ed.colors=new Array(s.tris.length).fill(null);
+  if(ed.srcKind==='import'&&importedSTL.colors&&importedSTL.colors.length===s.tris.length)ed.colors=importedSTL.colors.slice();
+  ed.selTris=[];ed.undoStack=[];ed.stale=false;ed.curvePts=[];ed.curveBasis=null;
+  edUpdateKeychain(false);edBuildPreview();edRenderRegions();edRenderSource();edUpdateDims();
+  if(manual)edMeta('Working copy reloaded from '+(s.name||'model')+'.');
+}
+function edRenderSource(){const el=document.getElementById('edSource');if(el)el.textContent=(ed.srcName||'—')+(ed.tris?' · '+ed.tris.length.toLocaleString()+' tris':'')}
+function edAllTris(){return ed.keyOn&&ed.keyTris.length?ed.tris.concat(ed.keyTris):ed.tris}
+function edAllColors(){const c=ed.colors?ed.colors.slice():[];if(ed.keyOn)for(let i=0;i<ed.keyTris.length;i++)c.push(ED_ACCENT);return c}
+function edBuildPreview(){
+  if(!ed.tris||typeof THREE==='undefined'||typeof scene==='undefined'||!scene)return;
+  if(ed.mesh){scene.remove(ed.mesh);ed.mesh.geometry.dispose();ed.mesh=null}
+  if(ed.curveGroup){scene.remove(ed.curveGroup);ed.curveGroup=null}
+  const all=edAllTris(),bb=trisBBox(all);
+  let groundY=0,sceneH=2.9;
+  if(figure.root){try{const box=new THREE.Box3().setFromObject(figure.root),sz=new THREE.Vector3();box.getSize(sz);if(sz.y>0)sceneH=sz.y;groundY=box.min.y}catch(e){}}
+  const s=sceneH/(bb.h||1),cx=(bb.min[0]+bb.max[0])/2,cy=(bb.min[1]+bb.max[1])/2;
+  ed.view={s:s,cx:cx,cy:cy,minZ:bb.min[2]};
+  const pos=new Float32Array(all.length*9);
+  all.forEach((tr,i)=>{tr.forEach((v,k)=>{const o=i*9+k*3;pos[o]=(v[0]-cx)*s;pos[o+1]=(v[2]-bb.min[2])*s;pos[o+2]=-(v[1]-cy)*s})});
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  geo.setAttribute('color',new THREE.BufferAttribute(new Float32Array(all.length*9),3));
+  geo.computeVertexNormals();
+  ed.mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.55,metalness:0.05,flatShading:true,side:THREE.DoubleSide}));
+  ed.mesh.position.set(0,groundY,0);
+  scene.add(ed.mesh);
+  edRefreshColors();edDrawCurveViz();
+}
+function edRefreshColors(){
+  if(!ed.mesh)return;
+  const attr=ed.mesh.geometry.attributes.color,cols=edAllColors(),sel=new Set(ed.selTris);
+  const tmp={};
+  const rgb=hex=>{if(!tmp[hex])tmp[hex]=hexToRgb01(hex);return tmp[hex]};
+  const base=hexToRgb01(ED_BASE);
+  for(let i=0;i<cols.length;i++){
+    let c=cols[i]==null?base:rgb(cols[i]);
+    if(sel.has(i))c=[c[0]+(1-c[0])*0.45,c[1]+(0.72-c[1])*0.55,c[2]+(0.05-c[2])*0.4];
+    for(let k=0;k<3;k++){const o=(i*3+k)*3;attr.array[o]=c[0];attr.array[o+1]=c[1];attr.array[o+2]=c[2]}
+  }
+  attr.needsUpdate=true;
+}
+function edSyncImportColors(){if(ed.srcKind==='import'&&importedSTL&&ed.colors)importedSTL.colors=ed.colors.slice()}
+function edRenderRegions(){
+  const el=document.getElementById('edRegions');if(!el)return;el.innerHTML='';
+  if(!ed.colors){el.innerHTML='<div style="font-size:12px;color:var(--muted)">No working copy yet.</div>';return}
+  const groups=new Map();
+  ed.colors.forEach((c,i)=>{const k=c==null?'null':String(c);if(!groups.has(k))groups.set(k,{color:c,tris:[]});groups.get(k).tris.push(i)});
+  const list=Array.from(groups.values()).sort((a,b)=>b.tris.length-a.tris.length);
+  list.forEach(g=>{
+    const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:7px 9px';
+    const sw=document.createElement('span');sw.style.cssText='width:22px;height:22px;border-radius:6px;flex-shrink:0;border:1px solid var(--line);background:'+(g.color==null?'#9fb2c8':'#'+g.color.toString(16).padStart(6,'0'));
+    const tx=document.createElement('span');tx.style.cssText='flex:1;font-size:13px';tx.innerHTML=(g.color==null?'<b>Default</b> (uncolored)':'<b>#'+g.color.toString(16).padStart(6,'0').toUpperCase()+'</b>')+' · '+g.tris.length.toLocaleString()+' tris';
+    const b=document.createElement('button');b.className='btn';b.textContent='Select';b.onclick=()=>{ed.selTris=g.tris.slice();edRefreshColors();edSelInfo(g.tris.length+' tris selected (whole color group). Pick a color and Apply to recolor it.')};
+    row.appendChild(sw);row.appendChild(tx);row.appendChild(b);el.appendChild(row);
+  });
+}
+function edSelInfo(msg){const el=document.getElementById('edSelInfo');if(el)el.textContent=msg}
+function edAngleParam(v){ed.angle=+v;const el=document.getElementById('v-edangle');if(el)el.textContent=v+'°'}
+function edApplyColor(){
+  if(!ed.tris||!ed.selTris.length){edSelInfo('Click the model first to select a region.');return}
+  const hex=parseInt((document.getElementById('edColor').value||'#2f6fde').slice(1),16);
+  ed.undoStack.push(ed.colors.slice());if(ed.undoStack.length>25)ed.undoStack.shift();
+  ed.selTris.forEach(i=>{if(i<ed.colors.length)ed.colors[i]=hex});
+  edSyncImportColors();edRefreshColors();edRenderRegions();
+  edSelInfo(ed.selTris.length.toLocaleString()+' tris recolored #'+hex.toString(16).padStart(6,'0').toUpperCase()+'.');
+}
+function edUndoColor(){if(!ed.undoStack.length)return;ed.colors=ed.undoStack.pop();edSyncImportColors();edRefreshColors();edRenderRegions();edSelInfo('Color change undone.')}
+function edClearColors(){if(!ed.colors)return;ed.undoStack.push(ed.colors.slice());ed.colors=ed.colors.map(()=>null);edSyncImportColors();edRefreshColors();edRenderRegions();edSelInfo('All region colors cleared.')}
+function edHingeSetAxis(btn,axis){ed.hingeAxis=axis;document.querySelectorAll('#edHingeAxisSeg button').forEach(b=>b.classList.toggle('on',b===btn))}
+function edHingeSetPos(v){ed.hingePos=v/100;document.getElementById('v-edhingepos').textContent=v+'%'}
+function edPushPieces(newPieces){newPieces.forEach(p=>ed.pieces.push(p));edRenderPieces()}
+function edDoHinge(){
+  if(!ed.tris){edMeta('No working copy — open the Editor with a model or figure first.');return}
+  const base=sanitizeName(ed.srcName)||'model';
+  const r=edHingeParts(ed.tris,ed.colors,AXIS_IDX[ed.hingeAxis],ed.hingePos);
+  edPushPieces([{name:base+'-hinge-a',tris:r.a.tris,colors:r.a.colors},{name:base+'-hinge-b',tris:r.b.tris,colors:r.b.colors},{name:base+'-hinge-pin',tris:r.pin.tris,colors:r.pin.colors}]);
+  const colored=r.a.colors.filter(c=>c!=null).length+r.b.colors.filter(c=>c!=null).length;
+  edMeta('Hinge split at '+ed.hingeAxis.toUpperCase()+' '+r.c.toFixed(1)+' mm → two halves + pin in Editor pieces. '+colored.toLocaleString()+' colored tris kept their colors.');
+}
+function edSmartSplit(){
+  if(!ed.tris)return;
+  const meta=document.getElementById('edSmartMeta');
+  const r=edSmartSplitParts(ed.tris,ed.colors);
+  if(!r.parts){if(meta)meta.textContent='No separate solids or natural creases found in this model — it reads as one fused piece. Try Curve split or the plane Cut tab instead.';return}
+  const base=sanitizeName(ed.srcName)||'model';
+  r.parts.forEach((p,i)=>{p.name=base+'-'+p.name});
+  edPushPieces(r.parts);
+  if(meta)meta.textContent='Split by '+r.method+' → '+r.parts.length+' parts in Editor pieces'+(r.pegs?(', '+r.pegs+' peg + socket pair'+(r.pegs>1?'s':'')+' added where parts touch'):'')+'.';
+}
+function edToggleDraw(){
+  ed.draw=!ed.draw;
+  const b=document.getElementById('edDrawBtn');if(b)b.textContent='Draw: '+(ed.draw?'on — click points on the model':'off');
+  if(controls)controls.enabled=!ed.draw;
+}
+function edCurveClear(){ed.curvePts=[];ed.curveBasis=null;if(ed.curveGroup&&typeof scene!=='undefined'&&scene){scene.remove(ed.curveGroup);ed.curveGroup=null}const el=document.getElementById('edCurveInfo');if(el)el.textContent='Curve cleared. Approximation, stated plainly: the seam follows your curve extruded along the camera direction at the moment you split, and each piece is closed with a best-fit fan cap along the seam — not a boolean-exact surface.'}
+function edCurveSplit(){
+  const info=document.getElementById('edCurveInfo');
+  if(!ed.tris||ed.curvePts.length<2||!ed.curveBasis){if(info)info.textContent='Draw at least 2 points on the model first (Draw on, then click the model).';return}
+  const bb=trisBBox(ed.tris),diag=Math.hypot(bb.w,bb.d,bb.h)||1;
+  const smooth=edSmoothCurve(ed.curvePts);
+  const sFn=edCurveSFn(smooth,ed.curveBasis.U,ed.curveBasis.W,diag);
+  const N=ed.curveBasis.N;
+  const r=edSplitField(ed.tris,ed.colors,sFn,ed.curveBasis.U,ed.curveBasis.W,N);
+  if(!r.neg.tris.length||!r.pos.tris.length){if(info)info.textContent='That curve did not divide the model — draw it right across the part you want to split.';return}
+  const base=sanitizeName(ed.srcName)||'model';
+  edPushPieces([{name:base+'-curve-a',tris:r.neg.tris,colors:r.neg.colors},{name:base+'-curve-b',tris:r.pos.tris,colors:r.pos.colors}]);
+  if(info)info.textContent='Curve split done → two capped pieces in Editor pieces ('+r.neg.tris.length.toLocaleString()+' + '+r.pos.tris.length.toLocaleString()+' tris). Seam = your curve pushed through along the view direction; caps are best-fit fans.';
+  ed.curvePts=[];ed.curveBasis=null;if(ed.draw)edToggleDraw();if(ed.curveGroup&&typeof scene!=='undefined'&&scene){scene.remove(ed.curveGroup);ed.curveGroup=null}
+}
+function edRenderPieces(){
+  const el=document.getElementById('edPieces');if(!el)return;el.innerHTML='';
+  if(!ed.pieces.length){el.innerHTML='<div style="font-size:12px;color:var(--muted)">No pieces yet — hinge, smart split and curve split results land here.</div>';return}
+  ed.pieces.forEach((p,i)=>{
+    const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;align-items:center';
+    const colored=p.colors?p.colors.filter(c=>c!=null).length:0;
+    row.innerHTML='<span style="flex:1;font-size:13px"><b>'+escHtml(p.name)+'</b> · '+p.tris.length.toLocaleString()+' tris'+(colored?' · '+colored.toLocaleString()+' colored':'')+'</span>';
+    const b=document.createElement('button');b.className='btn';b.textContent='Download ↓';b.onclick=()=>edDownloadPiece(i);row.appendChild(b);el.appendChild(row);
+  });
+}
+async function edDownloadPiece(i){const p=ed.pieces[i];if(!p)return;await downloadColoredAs(p.tris,p.colors,'skellersheller-'+sanitizeName(p.name),exportFmt)}
+async function edDownloadAllPieces(){
+  if(!ed.pieces.length)return;
+  try{const files=[];for(const p of ed.pieces){const s=await serializeColored(groupsFromColors(p.tris,p.colors),exportFmt,p.name);files.push({name:'skellersheller-'+sanitizeName(p.name)+'.'+s.ext,data:s.bytes})}const blob=zipStore(files);const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='skellersheller-editor-pieces.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
+  catch(err){ed.pieces.forEach((p,i)=>setTimeout(()=>edDownloadPiece(i),i*300))}
+}
+function edClearPieces(){ed.pieces=[];edRenderPieces()}
+function edScaleAbout(f){
+  if(!ed.tris)return;
+  const bb=trisBBox(ed.tris),cx=(bb.min[0]+bb.max[0])/2,cy=(bb.min[1]+bb.max[1])/2;
+  ed.tris=ed.tris.map(tr=>tr.map(v=>[cx+(v[0]-cx)*f,cy+(v[1]-cy)*f,bb.min[2]+(v[2]-bb.min[2])*f]));
+  edUpdateKeychain(false);edBuildPreview();edUpdateDims();
+}
+function edFitHeight(){
+  if(!ed.tris)return;
+  const target=parseFloat(document.getElementById('edHeight').value)||150;
+  const bb=trisBBox(ed.tris);if(!(bb.h>0))return;
+  edScaleAbout(target/bb.h);
+  edMeta('Working copy scaled to '+target.toFixed(0)+' mm tall.');
+}
+function edFitBed(){
+  if(!ed.tris)return;
+  const bed=parseFloat(document.getElementById('edBed').value)||220,margin=4,avail=bed-margin;
+  const bb=trisBBox(ed.tris);
+  const f=Math.min(avail/(bb.w||1),avail/(bb.d||1),avail/(bb.h||1));
+  edScaleAbout(f);
+  const nb=trisBBox(ed.tris);
+  edMeta('Scaled to fit a '+bed+' mm bed: now '+nb.w.toFixed(1)+' × '+nb.d.toFixed(1)+' × '+nb.h.toFixed(1)+' mm.');
+}
+function edUpdateDims(){
+  const el=document.getElementById('edDims');if(!el||!ed.tris)return;
+  const bb=trisBBox(edAllTris());
+  el.textContent='Working copy: '+bb.w.toFixed(1)+' × '+bb.d.toFixed(1)+' × '+bb.h.toFixed(1)+' mm (W × D × H)'+(ed.keyOn?' · keychain loop on top':'');
+}
+function edUpdateKeychain(rebuild=true){
+  ed.keyTris=ed.keyOn&&ed.tris?edKeychainTris(ed.tris,ed.keyDia):[];
+  if(rebuild&&ed.active){edBuildPreview();edUpdateDims()}
+}
+function edKeychainToggle(on){ed.keyOn=!!on;edUpdateKeychain();edUpdateDims()}
+function edKeyDiaParam(v){ed.keyDia=+v;const el=document.getElementById('v-edkeydia');if(el)el.textContent=v+' mm';if(ed.keyOn)edUpdateKeychain()}
+async function edDownloadModel(){
+  if(!ed.tris)return;
+  const base='skellersheller-'+(sanitizeName(ed.srcName)||'model')+'-edited';
+  try{const s=await downloadColoredAs(edAllTris(),edAllColors(),base,exportFmt);edMeta(base+'.'+s.ext+' — '+(edAllTris().length.toLocaleString())+' triangles · '+(s.bytes.length/1024).toFixed(0)+' KB · '+exportFmt.toUpperCase()+(exportFmt==='glb'||exportFmt==='3mf'?' with region colors.':'. STL/OBJ carry geometry only — colors need 3MF or GLB.'))}
+  catch(err){edMeta('Export failed: '+(err&&err.message?err.message:err))}
+}
+function edSceneToExport(pt){
+  const local=ed.mesh.worldToLocal(pt.clone()),v=ed.view;
+  return [local.x/v.s+v.cx,-local.z/v.s+v.cy,local.y/v.s+v.minZ];
+}
+function edExportToScene(p){
+  const v=ed.view;
+  return ed.mesh.localToWorld(new THREE.Vector3((p[0]-v.cx)*v.s,(p[2]-v.minZ)*v.s,-(p[1]-v.cy)*v.s));
+}
+function edDirToExport(d){
+  const n=Math.hypot(d.x,d.y,d.z)||1;
+  return [d.x/n,-d.z/n,d.y/n];
+}
+function edDrawCurveViz(){
+  if(typeof THREE==='undefined'||typeof scene==='undefined'||!scene||!ed.mesh)return;
+  if(ed.curveGroup){scene.remove(ed.curveGroup);ed.curveGroup=null}
+  if(!ed.curvePts.length)return;
+  const g=new THREE.Group();
+  const pts=edSmoothCurve(ed.curvePts).map(p=>edExportToScene(p));
+  const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0xffb020}));
+  g.add(line);
+  ed.curvePts.forEach(p=>{const m=new THREE.Mesh(new THREE.SphereGeometry(0.02,10,8),new THREE.MeshBasicMaterial({color:0xffb020}));m.position.copy(edExportToScene(p));g.add(m)});
+  ed.curveGroup=g;scene.add(g);
+}
+function edRaycast(e){
+  if(!ed.mesh||typeof renderer==='undefined'||!renderer)return null;
+  const rect=renderer.domElement.getBoundingClientRect();
+  const m=new THREE.Vector2(((e.clientX-rect.left)/rect.width)*2-1,-((e.clientY-rect.top)/rect.height)*2+1);
+  const ray=new THREE.Raycaster();ray.setFromCamera(m,camera);
+  const hits=ray.intersectObject(ed.mesh);
+  return hits&&hits.length?hits[0]:null;
+}
+function edOnDown(e){
+  if(!ed.active||!ed.mesh||e.target!==renderer.domElement)return;
+  ed.downPos=[e.clientX,e.clientY];
+  if(!ed.draw)return;
+  e.preventDefault();e.stopPropagation();
+  const hit=edRaycast(e);
+  let pt=null;
+  if(hit)pt=edSceneToExport(hit.point);
+  else{
+    const rect=renderer.domElement.getBoundingClientRect();
+    const m=new THREE.Vector2(((e.clientX-rect.left)/rect.width)*2-1,-((e.clientY-rect.top)/rect.height)*2+1);
+    const ray=new THREE.Raycaster();ray.setFromCamera(m,camera);
+    const plane=new THREE.Plane();const tgt=controls?controls.target:new THREE.Vector3(0,1.45,0);
+    const nrm=new THREE.Vector3();camera.getWorldDirection(nrm);
+    plane.setFromNormalAndCoplanarPoint(nrm,tgt);
+    const p3=new THREE.Vector3();
+    if(ray.ray.intersectPlane(plane,p3))pt=edSceneToExport(p3);
+  }
+  if(!pt)return;
+  if(!ed.curveBasis){
+    const D=new THREE.Vector3();camera.getWorldDirection(D);
+    const R=new THREE.Vector3().setFromMatrixColumn(camera.matrix,0);
+    const De=edDirToExport(D),Re=edDirToExport(R);
+    let W=[De[1]*Re[2]-De[2]*Re[1],De[2]*Re[0]-De[0]*Re[2],De[0]*Re[1]-De[1]*Re[0]];
+    const wl=Math.hypot(W[0],W[1],W[2])||1;W=[W[0]/wl,W[1]/wl,W[2]/wl];
+    let N=[W[1]*De[2]-W[2]*De[1],W[2]*De[0]-W[0]*De[2],W[0]*De[1]-W[1]*De[0]];
+    const nl=Math.hypot(N[0],N[1],N[2])||1;N=[N[0]/nl,N[1]/nl,N[2]/nl];
+    ed.curveBasis={U:Re,W:W,D:De,N:N};
+  }
+  ed.curvePts.push(pt);
+  edDrawCurveViz();
+  const info=document.getElementById('edCurveInfo');
+  if(info)info.textContent=ed.curvePts.length+' point'+(ed.curvePts.length>1?'s':'')+' placed. Keep clicking across the model, then “Split along curve”. Orbit is paused while Draw is on — turn Draw off to move the camera.';
+}
+function edOnUp(e){
+  if(!ed.active||!ed.mesh||ed.draw||!ed.downPos)return;
+  const dx=e.clientX-ed.downPos[0],dy=e.clientY-ed.downPos[1];ed.downPos=null;
+  if(dx*dx+dy*dy>36)return;
+  if(e.target!==renderer.domElement)return;
+  const hit=edRaycast(e);
+  if(!hit||hit.faceIndex===undefined||hit.faceIndex===null)return;
+  const fi=hit.faceIndex;
+  if(fi>=ed.tris.length){edSelInfo('That is the keychain loop — it is a fixed addition, not a color region.');return}
+  ed.selTris=edFlood(ed.tris,fi,ed.angle);
+  edRefreshColors();
+  edSelInfo('Region selected: '+ed.selTris.length.toLocaleString()+' tris (connected, within '+ed.angle+'° of its neighbours). Pick a color and Apply.');
+}
+function enterEditor(){
+  dismissStart();
+  if(!ed.tris||ed.stale)edCapture();
+  if(ed.active){edBuildPreview();return}
+  ed.active=true;
+  if(typeof figure!=='undefined'&&figure.root){ed.figVis=figure.root.visible;figure.root.visible=false}
+  if(importedMesh)importedMesh.visible=false;
+  edBuildPreview();edRenderPieces();edRenderRegions();edRenderSource();edUpdateDims();
+}
+function leaveEditor(){
+  if(!ed.active)return;
+  ed.active=false;
+  if(ed.draw){ed.draw=false;const b=document.getElementById('edDrawBtn');if(b)b.textContent='Draw: off';if(controls)controls.enabled=true}
+  if(ed.mesh&&typeof scene!=='undefined'&&scene){scene.remove(ed.mesh);ed.mesh.geometry.dispose();ed.mesh=null}
+  if(ed.curveGroup&&typeof scene!=='undefined'&&scene){scene.remove(ed.curveGroup);ed.curveGroup=null}
+  if(typeof figure!=='undefined'&&figure.root)figure.root.visible=figureChosen?true:ed.figVis;
+  if(importedMesh)importedMesh.visible=true;
+}
+function edResetState(){leaveEditor();ed.tris=null;ed.colors=null;ed.pieces=[];ed.stale=true;ed.keyTris=[]}
+if(typeof THREE!=='undefined'&&typeof renderer!=='undefined'&&renderer&&renderer.domElement){
+  wrap.addEventListener('pointerdown',edOnDown,true);
+  window.addEventListener('pointerup',edOnUp);
+}
+edRenderPieces();
+window.__edInfo=function(){return{src:ed.srcName,tris:ed.tris?ed.tris.length:0,colored:ed.colors?ed.colors.filter(c=>c!=null).length:0,sel:ed.selTris.length,pieces:ed.pieces.map(p=>({name:p.name,tris:p.tris.length,colored:p.colors?p.colors.filter(c=>c!=null).length:0})),keyTris:ed.keyTris.length,active:ed.active}};
+window.__edTest={
+  capture:function(){edCapture();return window.__edInfo()},
+  flood:function(x,y,z){if(!ed.tris)edCapture();let best=-1,bd=1e30;ed.tris.forEach((tr,i)=>{const cx=(tr[0][0]+tr[1][0]+tr[2][0])/3,cy=(tr[0][1]+tr[1][1]+tr[2][1])/3,cz=(tr[0][2]+tr[1][2]+tr[2][2])/3;const dd=(cx-x)*(cx-x)+(cy-y)*(cy-y)+(cz-z)*(cz-z);if(dd<bd){bd=dd;best=i}});ed.selTris=edFlood(ed.tris,best,ed.angle);return{tri:best,region:ed.selTris.length}},
+  applyColor:function(hex){if(!ed.selTris.length)return{applied:0};ed.undoStack.push(ed.colors.slice());ed.selTris.forEach(i=>{ed.colors[i]=hex});edSyncImportColors();return{applied:ed.selTris.length,colored:ed.colors.filter(c=>c!=null).length}},
+  smartSplit:function(){if(!ed.tris)edCapture();const before=ed.pieces.length;edSmartSplit();return{newPieces:ed.pieces.length-before,pieces:window.__edInfo().pieces}},
+  hinge:function(){if(!ed.tris)edCapture();const before=ed.pieces.length;edDoHinge();const ps=ed.pieces.slice(before);return{newPieces:ps.length,pieces:ps.map(p=>({name:p.name,tris:p.tris.length,colored:p.colors.filter(c=>c!=null).length}))}},
+  curveSplit:function(){if(!ed.tris)edCapture();const bb=trisBBox(ed.tris);const y=(bb.min[1]+bb.max[1])/2;ed.curveBasis={U:[1,0,0],W:[0,0,1],D:[0,-1,0],N:[0,0,1]};ed.curvePts=[[bb.min[0]+bb.w*0.1,y,bb.min[2]+bb.h*0.55],[bb.min[0]+bb.w*0.5,y,bb.min[2]+bb.h*0.5],[bb.max[0]-bb.w*0.1,y,bb.min[2]+bb.h*0.55]];const before=ed.pieces.length;edCurveSplit();return{newPieces:ed.pieces.length-before,pieces:window.__edInfo().pieces}},
+  keychain:function(on,dia){if(!ed.tris)edCapture();if(dia)ed.keyDia=dia;ed.keyOn=!!on;edUpdateKeychain(false);return{keyTris:ed.keyTris.length}},
+  resize:function(h){if(!ed.tris)edCapture();const el=document.getElementById('edHeight');if(el)el.value=h;edFitHeight();const bb=trisBBox(ed.tris);return{h:bb.h}}
+};
+// ---------- Project save / load ----------
+const PROJ_KEY='skellersheller-project';
+function projMeta(msg){const el=document.getElementById('projMeta');if(el)el.textContent=msg}
+function collectProject(){
+  const pose={};Object.keys(figure).forEach(k=>{const g=figure[k];if(g&&g.isGroup&&g.rotation)pose[k]={x:g.rotation.x,y:g.rotation.y,z:g.rotation.z}});
+  const propInputs=document.querySelectorAll('#tab-figure input[type=range]');
+  const props={head:propInputs[0]?+propInputs[0].value:100,shoulder:propInputs[1]?+propInputs[1].value:100,bulk:propInputs[2]?+propInputs[2].value:100};
+  const paint={};['body','accent','skin'].forEach(r=>{try{paint[r]=mats[r]&&mats[r].color&&mats[r].color.getHex?mats[r].color.getHex():palettes[r][0]}catch(e){paint[r]=palettes[r][0]}});
+  const p={app:'skellersheller-project',version:1,saved:new Date().toISOString(),template:currentTemplate,scale:currentScale,exportFmt:exportFmt,boslGlobal:{...boslGlobal},joints:joints.map(j=>({id:j.id,type:j.type,ball:j.ball,clear:j.clear,fric:j.fric,b:j.b?JSON.parse(JSON.stringify(j.b)):null})),selected:selectedJoint.id,pose:pose,props:props,paint:paint,figureChosen:figureChosen,
+    imported:importedSTL?{name:importedSTL.name,fmtLabel:importedSTL.fmtLabel||importedSTL.format,tris:importedSTL.tris,colors:importedSTL.colors||null}:null,
+    sculpt:(typeof sculptMesh!=='undefined'&&sculptMesh)?{kind:sculptKind,positions:Array.from(sculptMesh.geometry.attributes.position.array)}:null};
+  return p;
+}
+function applyProject(p){
+  if(!p||p.app!=='skellersheller-project')throw new Error('not a SkellerSheller project');
+  boslGlobal={slop:p.boslGlobal?.slop??0.2,chamfer:p.boslGlobal?.chamfer??0.3};
+  const rs=document.getElementById('r-slop');if(rs)rs.value=Math.round(boslGlobal.slop*100);const rc=document.getElementById('r-cham');if(rc)rc.value=Math.round(boslGlobal.chamfer*100);
+  const gv=document.getElementById('gv-slop');if(gv)gv.textContent=boslGlobal.slop.toFixed(2)+' mm';const gc=document.getElementById('gv-cham');if(gc)gc.textContent=boslGlobal.chamfer.toFixed(2);
+  (p.joints||[]).forEach(sj=>{const j=joints.find(x=>x.id===sj.id);if(j){j.type=sj.type;j.ball=sj.ball;j.clear=sj.clear;j.fric=sj.fric;if(sj.b)j.b=sj.b}});
+  if(p.template){currentTemplate=p.template;const t=templates.find(x=>x.id===p.template);document.querySelectorAll('.temp').forEach((el,i)=>el.classList.toggle('on',templates[i]&&templates[i].id===p.template));if(t)document.getElementById('hudTitle').textContent=t.name+' — T-Pose'}
+  if(p.figureChosen)chooseFigure();
+  if(p.scale)setScale(p.scale);
+  if(p.props){const propInputs=document.querySelectorAll('#tab-figure input[type=range]');[['head',p.props.head],['shoulder',p.props.shoulder],['bulk',p.props.bulk]].forEach(([k,v],i)=>{if(v!=null){if(propInputs[i])propInputs[i].value=v;propChange(k,v,true)}})}
+  if(p.pose)Object.entries(p.pose).forEach(([k,r])=>{const g=figure[k];if(g&&g.rotation)g.rotation.set(r.x||0,r.y||0,r.z||0)});
+  if(p.paint)Object.entries(p.paint).forEach(([r,hex])=>{try{if(mats[r]&&mats[r].color&&mats[r].color.setHex)mats[r].color.setHex(hex)}catch(e){}const wEl=document.querySelector(`.swatches[data-region="${r}"]`);if(wEl){const idx=palettes[r].indexOf(hex);wEl.querySelectorAll('.swatch').forEach((s,i)=>s.classList.toggle('on',i===idx))}});
+  if(p.exportFmt){exportFmt=p.exportFmt;document.querySelectorAll('#fmtSeg button').forEach(b=>b.classList.toggle('on',b.textContent.toLowerCase()===exportFmt))}
+  if(p.imported&&p.imported.tris&&p.imported.tris.length){try{finishImport(finalizeImport(p.imported.tris,p.imported.name||'model',p.imported.fmtLabel||'STL',false));if(p.imported.colors&&importedSTL)importedSTL.colors=p.imported.colors;if(typeof ed!=='undefined')ed.stale=true}catch(e){projMeta('Project loaded — import in it could not be restored.')}}else if(p.imported&&p.imported.name){const im=document.getElementById('importMeta');if(im)im.textContent='Project references '+p.imported.name+' — re-import it to edit.'}
+  if(p.sculpt&&p.sculpt.positions&&p.sculpt.positions.length){if(ensureSculptTarget())restorePositions(p.sculpt.positions)}
+  const sj=joints.find(x=>x.id===p.selected)||joints[0];selectJoint(sj);
+  cut.pieces=null;
+  updatePrintScore();
+  projMeta('Loaded — saved '+(p.saved?new Date(p.saved).toLocaleString():''));
+}
+function saveProjectFile(){try{downloadBlob('skellersheller-project.json',JSON.stringify(collectProject()),'application/json');projMeta('Saved project file.')}catch(err){projMeta('Save failed: '+(err&&err.message?err.message:err))}}
+function loadProjectFile(file){const r=new FileReader();r.onload=()=>{try{applyProject(JSON.parse(r.result))}catch(err){projMeta('Load failed: '+(err&&err.message?err.message:err))}};r.readAsText(file);const fi=document.getElementById('projFile');if(fi)fi.value=''}
+function saveProjectBrowser(){
+  try{
+    let data=JSON.stringify(collectProject());
+    if(data.length>4200000){const p=JSON.parse(data);p.sculpt=null;if(p.imported)p.imported={name:p.imported.name,fmtLabel:p.imported.fmtLabel,tris:null};data=JSON.stringify(p)}
+    localStorage.setItem(PROJ_KEY,data);projMeta('Saved to browser.');
+  }catch(err){projMeta('Browser save failed: '+(err&&err.message?err.message:err))}
+}
+function loadProjectBrowser(){
+  try{const data=localStorage.getItem(PROJ_KEY);if(!data){projMeta('No project saved in browser.');return}applyProject(JSON.parse(data))}
+  catch(err){projMeta('Browser load failed: '+(err&&err.message?err.message:err))}
+}
+window.__projectRoundTrip=function(){const p=collectProject();applyProject(JSON.parse(JSON.stringify(p)));return{template:currentTemplate,scale:currentScale,joints:joints.length,imported:!!importedSTL}};
 // init UI
+(function(){const cs=document.getElementById('cutJointSel');if(cs)joints.forEach(j=>{if(CUT_JOINT_Z[j.id]!==undefined){const o=document.createElement('option');o.value=j.id;o.textContent=j.name;cs.appendChild(o)}})})();
 renderJointList(); selectJoint(joints[0]); renderParts(); updatePrintScore(); setTimeout(resize,50); setTimeout(resize,400);
 </script>
 </body>
