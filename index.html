@@ -270,6 +270,16 @@ select.sel{width:100%;padding:9px;border-radius:8px;border:1px solid var(--line)
       </div>
       <span class="pill"><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="showJoints" checked onchange="toggleJoints(this.checked)" style="accent-color:var(--accent)"> Show joints</label></span>
       <span class="pill">Exploded <input type="range" min="0" max="100" value="0" style="width:90px" oninput="setExploded(this.value)"> <span id="expVal">0%</span></span>
+      <span class="pill">Snapshot
+        <select id="snapRes" aria-label="Snapshot resolution">
+          <option value="1">Viewport size</option>
+          <option value="2">2× viewport</option>
+          <option value="2048">2048 px</option>
+          <option value="4096">4096 px</option>
+        </select>
+      </span>
+      <span class="pill"><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="snapAlpha" style="accent-color:var(--accent)"> Transparent</label></span>
+      <button class="btn" onclick="snapshotExport()">Export image ↓</button>
     </div>
     <div id="canvasWrap" class="blank">
       <canvas id="scene"></canvas>
@@ -637,6 +647,7 @@ select.sel{width:100%;padding:9px;border-radius:8px;border:1px solid var(--line)
             <div style="display:flex;gap:8px"><button class="btn" style="flex:1" onclick="impStandUpright()">Stand upright</button><button class="btn" style="flex:1" onclick="fitToView()">Fit to view</button></div>
             <p class="imp-tex-status" style="font-size:12px;color:var(--muted);line-height:1.5;margin:0"></p>
             <p class="imp-orient-status" style="font-size:12px;color:var(--muted);line-height:1.5;margin:0"></p>
+            <div id="fbxAnimBox" style="display:none;flex-direction:column;gap:6px"></div>
           </div>
         </div>
         <p class="label">Format</p>
@@ -840,7 +851,7 @@ select.sel{width:100%;padding:9px;border-radius:8px;border:1px solid var(--line)
           <button onclick="uvProject('cylindrical')">Cylindrical</button>
           <button onclick="uvProject('spherical')">Spherical</button>
         </div>
-        <p class="note">Projection-based unwrap (like Blender's project-from-view / cube / cylinder projections) — not a full seam-based LSCM unwrap. Marked seams (Model tab) are drawn red in the UV view.</p>
+        <p class="note">Projection unwrap — planar / box / cylindrical / spherical, like Blender's projection modes. For an unwrap that follows marked seams, use <b>Seam unwrap</b> below. Marked seams are drawn red in the UV view.</p>
         <canvas id="uvCanvas" width="640" height="440"></canvas>
         <p class="note" id="uvInfo">No UVs yet — pick a projection. Click an island in the UV view to select it, drag to move it.</p>
         <div class="btnrow">
@@ -852,6 +863,17 @@ select.sel{width:100%;padding:9px;border-radius:8px;border:1px solid var(--line)
           <button class="btn" onclick="uvPack()">Pack islands</button>
           <button class="btn" onclick="uvResetSel()">Select all / none</button>
         </div>
+        <p class="label">Seam unwrap</p>
+        <p class="note" style="margin-top:0">Mark seams on edges in the <b>Model tab</b> (Edge select mode → select edges → “Mark seam (UV)”), or auto-mark creases below. <b>Unwrap along seams</b> cuts the mesh at the seams and unfolds each island flat with its true edge lengths, then packs the islands into the 0–1 UV square. A curved island can overlap itself when flattened — mark more seams to split it smaller.</p>
+        <div class="btnrow">
+          <button class="btn btn-primary" onclick="uvSeamUnwrap()">Unwrap along seams</button>
+          <button class="btn" onclick="uvClearSeams()">Clear seams</button>
+        </div>
+        <div style="margin-top:10px"><div class="range-row"><span>Auto-mark crease angle</span><span class="range-val" id="v-seamangle">45°</span></div><input type="range" id="seamAngle" min="15" max="120" value="45" oninput="document.getElementById('v-seamangle').textContent=this.value+'°'"></div>
+        <div class="btnrow" style="margin-top:6px">
+          <button class="btn" onclick="uvAutoSeams()">Auto-mark crease edges as seams</button>
+        </div>
+        <p class="note" id="uvSeamInfo">No seams marked yet — without seams, each connected part unwraps as a single island.</p>
         <p class="label">Material slot</p>
         <div style="display:flex;gap:8px;align-items:center">
           <input type="color" id="matColor" value="#b9c2d0" style="width:52px;height:38px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);cursor:pointer" oninput="matApply()">
@@ -938,6 +960,8 @@ select.sel{width:100%;padding:9px;border-radius:8px;border:1px solid var(--line)
         <div style="margin-top:6px"><div class="range-row"><span>Cloth gravity</span><span class="range-val" id="v-clothg">1.0</span></div><input type="range" min="0" max="200" value="100" oninput="cloth.gravity=this.value/100;document.getElementById('v-clothg').textContent=(this.value/100).toFixed(1)"></div>
         <div style="margin-top:6px"><div class="range-row"><span>Cloth swing / wind</span><span class="range-val" id="v-clothw">0.3</span></div><input type="range" min="0" max="200" value="30" oninput="cloth.wind=this.value/100;document.getElementById('v-clothw').textContent=(this.value/100).toFixed(1)"></div>
         <p class="note"><b>Honest limits:</b> the body is captured; <b>cloth is only simulated</b> (gravity + swing on a pinned patch) — it is not tracked from your clothes. Single-camera depth is estimated: reaching toward the camera or turning around is less reliable, fingers and face need a close-up this full-body tracker doesn't do, occlusion makes it guess, and there's a small lag. Best used for recording animation to the timeline, not live puppeting.</p>
+        <p class="label">Imported FBX animation</p>
+        <div id="fbxAnimBox2"></div>
         <p class="label">Export animation</p>
         <button class="btn btn-primary" style="width:100%" onclick="animExportGLB()">Export animated GLB ↓</button>
         <p class="note">The GLB carries the scene-object transform tracks and, when a rig exists, the rig-bone rotation tracks as a skinned animation. Figure-pose tracks play in-app; a parametric figure isn't a skinned GLB mesh, so its pose track is not embedded. <b>STL and 3MF cannot carry animation at all</b> — they always export the current frame's pose.</p>
@@ -1507,10 +1531,10 @@ let importedSTL=null,importedMesh=null,importOverlay=false;
 function parseSTLBuffer(buf){const dv=new DataView(buf);let tris=[],format='ascii',binCount=0,isBinary=false;if(buf.byteLength>=84){binCount=dv.getUint32(80,true);if(binCount>0&&84+binCount*50===buf.byteLength)isBinary=true}if(isBinary){format='binary';for(let i=0;i<binCount;i++){const o=84+i*50+12,vs=[];for(let k=0;k<3;k++)vs.push([dv.getFloat32(o+k*12,true),dv.getFloat32(o+k*12+4,true),dv.getFloat32(o+k*12+8,true)]);if(vs.every(v=>v.every(Number.isFinite)))tris.push(vs)}}else{const text=new TextDecoder().decode(buf);if(!/facet/i.test(text))throw new Error('no facets found — not an STL?');const verts=[],re=/vertex\s+([^\s]+)\s+([^\s]+)\s+([^\s]+)/g;let m;while((m=re.exec(text))!==null){const v=[parseFloat(m[1]),parseFloat(m[2]),parseFloat(m[3])];if(v.every(Number.isFinite))verts.push(v)}for(let i=0;i+2<verts.length;i+=3)tris.push([verts[i],verts[i+1],verts[i+2]])}if(!tris.length)throw new Error('no triangles found');const mn=[1e30,1e30,1e30],mx=[-1e30,-1e30,-1e30];tris.forEach(tr=>tr.forEach(v=>{for(let a=0;a<3;a++){mn[a]=Math.min(mn[a],v[a]);mx[a]=Math.max(mx[a],v[a])}}));const dims={w:mx[0]-mn[0],d:mx[1]-mn[1],h:mx[2]-mn[2]};if(!(dims.h>0)){dims.h=dims.d}return{name:'model.stl',format,tris,min:mn,max:mx,dims}}
 function escHtml(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function renderImportedMeta(){const el=document.getElementById('importMeta'),act=document.getElementById('importActions');if(!importedSTL){if(el)el.textContent='No model imported.';if(act)act.style.display='none';return}const d=importedSTL.dims,sc=currentScale/(d.h||1);if(el)el.innerHTML=`<b style="color:var(--ink)">${escHtml(importedSTL.name)}</b> — ${escHtml(importedSTL.fmtLabel||(importedSTL.format+' STL'))} · ${importedSTL.tris.length.toLocaleString()} triangles<br>${d.w.toFixed(1)} × ${d.d.toFixed(1)} × ${d.h.toFixed(1)} mm → ${currentScale} mm tall`;if(act)act.style.display='flex';window.__importedSTLInfo={name:importedSTL.name,format:importedSTL.format,triangles:importedSTL.tris.length,dims:{...d},scaledHeight:currentScale,scale:sc}}
-function showImportedMesh(){if(!importedSTL)return;if(typeof THREE==='undefined'||!scene||!figure.root||!figure.root.traverse)return;try{const box=new THREE.Box3().setFromObject(figure.root),size=new THREE.Vector3();box.getSize(size);const sceneH=size.y||2.9,sceneW=size.x||1,k=sceneH/(((typeof impTrueH==='function')&&impTrueH())||importedSTL.dims.h||1),cx=(importedSTL.min[0]+importedSTL.max[0])/2,cy=(importedSTL.min[1]+importedSTL.max[1])/2,minZ=importedSTL.min[2];importedSTL.view={k:k,cx:cx,cy:cy,minZ:minZ};const pos=new Float32Array(importedSTL.tris.length*9);importedSTL.tris.forEach((tr,i)=>{tr.forEach((v,k2)=>{const o=i*9+k2*3;pos[o]=(v[0]-cx)*k;pos[o+1]=(v[2]-minZ)*k;pos[o+2]=-(v[1]-cy)*k})});let dispW=importedSTL.dims.w*k;if(typeof impOrientP==='function'){const op=impOrientP(k);if(op){impApplyMatrixToPos(pos,op.P);dispW=op.width}}if(importedMesh){scene.remove(importedMesh);importedMesh.geometry.dispose()}const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.computeVertexNormals();importedMesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0x22c5a0,roughness:0.55,metalness:0.05,flatShading:true,side:THREE.DoubleSide}));if(typeof sculptKind!=='undefined'&&sculptKind==='import'){sculptMesh=importedMesh;weldCache=null;refreshSculptUI()}const impW=dispW;importedMesh.position.y=box.min.y;importedMesh.position.x=(importOverlay||!figureChosen)?0:(sceneW/2+impW/2+0.35);scene.add(importedMesh);if(typeof impComputeLocalMatrix==='function'){impComputeLocalMatrix(k);applyImpVisibility()}}catch(e){/* viewport unavailable (2D fallback) — import data + re-export still work */}}
+function showImportedMesh(){if(!importedSTL)return;if(typeof THREE==='undefined'||!scene||!figure.root||!figure.root.traverse)return;try{const box=new THREE.Box3().setFromObject(figure.root),size=new THREE.Vector3();box.getSize(size);const sceneH=size.y||2.9,sceneW=size.x||1,k=sceneH/(((typeof impTrueH==='function')&&impTrueH())||importedSTL.dims.h||1),cx=(importedSTL.min[0]+importedSTL.max[0])/2,cy=(importedSTL.min[1]+importedSTL.max[1])/2,minZ=importedSTL.min[2];importedSTL.view={k:k,cx:cx,cy:cy,minZ:minZ};const pos=new Float32Array(importedSTL.tris.length*9);importedSTL.tris.forEach((tr,i)=>{tr.forEach((v,k2)=>{const o=i*9+k2*3;pos[o]=(v[0]-cx)*k;pos[o+1]=(v[2]-minZ)*k;pos[o+2]=-(v[1]-cy)*k})});let dispW=importedSTL.dims.w*k;if(typeof impOrientP==='function'){const op=impOrientP(k);if(op){impApplyMatrixToPos(pos,op.P);dispW=op.width}}if(importedMesh){scene.remove(importedMesh);importedMesh.geometry.dispose()}const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.computeVertexNormals();const impHasColors=!!(importedSTL.colors&&importedSTL.colors.some(c=>c!=null));if(impHasColors){const carr=new Float32Array(importedSTL.tris.length*9);importedSTL.tris.forEach((tr,i)=>{const c=importedSTL.colors[i];const rgb=c==null?[0.6,0.64,0.7]:hexToRgb01(c);for(let k=0;k<3;k++){const o=(i*3+k)*3;carr[o]=rgb[0];carr[o+1]=rgb[1];carr[o+2]=rgb[2]}});geo.setAttribute('color',new THREE.BufferAttribute(carr,3))}importedMesh=new THREE.Mesh(geo,impHasColors?new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:0.55,metalness:0.05,flatShading:true,side:THREE.DoubleSide}):new THREE.MeshStandardMaterial({color:0x22c5a0,roughness:0.55,metalness:0.05,flatShading:true,side:THREE.DoubleSide}));if(typeof sculptKind!=='undefined'&&sculptKind==='import'){sculptMesh=importedMesh;weldCache=null;refreshSculptUI()}const impW=dispW;importedMesh.position.y=box.min.y;importedMesh.position.x=(importOverlay||!figureChosen)?0:(sceneW/2+impW/2+0.35);scene.add(importedMesh);if(typeof impComputeLocalMatrix==='function'){impComputeLocalMatrix(k);applyImpVisibility()}}catch(e){/* viewport unavailable (2D fallback) — import data + re-export still work */}}
 function resetImportSculpt(){if(typeof sculptKind!=='undefined'&&sculptKind==='import'){sculptMesh=null;sculptKind=null;undoStack=[];redoStack=[];weldCache=null}}
 function importFail(msg){const el=document.getElementById('importMeta');if(el)el.textContent=msg;switchTabByName('print')}
-function finishImport(parsed){importedSTL=parsed;setupImportDisplay(parsed);renderImportedMeta();showImportedMesh();dismissStart();switchTabByName('print');fitToImported()}
+function finishImport(parsed){importedSTL=parsed;setupImportDisplay(parsed);renderImportedMeta();showImportedMesh();dismissStart();switchTabByName('print');fitToImported();if(typeof fbxAnimOnImport==='function')fbxAnimOnImport()}
 function finalizeImport(rawTris,name,fmtLabel,yUp){
   if(!rawTris||!rawTris.length)throw new Error('no triangles found in that file');
   const tris=rawTris.map(tr=>tr.map(v=>yUp?[v[0],-v[2],v[1]]:[v[0],v[1],v[2]])).filter(tr=>tr.every(v=>v.every(Number.isFinite)));
@@ -1533,9 +1557,10 @@ function parseOBJText(text){if(typeof THREE==='undefined'||!THREE.OBJLoader)thro
 function parsePLYBuffer(buf){if(typeof THREE==='undefined'||!THREE.PLYLoader)throw new Error('PLY loader unavailable');const g=new THREE.PLYLoader().parse(buf);impCap.geo=g;impCap.kind='ply';return trisFromGeometryRaw(g)}
 function parseGLTFBuffer(buf){return new Promise((res,rej)=>{if(typeof THREE==='undefined'||!THREE.GLTFLoader){rej(new Error('glTF loader unavailable'));return}try{new THREE.GLTFLoader().parse(buf,'',g=>{impCap.root=g.scene;impCap.kind='gltf';try{res(trisFromObject3D(g.scene))}catch(e){rej(e)}},err=>rej(err&&err.message?new Error(err.message):new Error('glTF parse failed')))}catch(e){rej(e)}})}
 function parseFBXBuffer(buf){
-  if(typeof THREE!=='undefined'&&THREE.FBXLoader){try{const root=new THREE.FBXLoader().parse(buf,'');impCap.root=root;impCap.kind='fbx';const tris=trisFromObject3D(root);if(tris.length)return Promise.resolve(tris)}catch(e){/* fall through to ASCII parser */}}
+  if(typeof THREE!=='undefined'&&THREE.FBXLoader){try{const root=new THREE.FBXLoader().parse(buf,'');impCap.root=root;impCap.kind='fbx';impCap.animClipObjs=root.animations||[];impCap.animClips=impCap.animClipObjs.map(c=>({name:c.name||'Unnamed clip',duration:Math.round((c.duration||0)*100)/100}));const tris=trisFromObject3D(root);if(tris.length)return Promise.resolve(tris)}catch(e){/* fall through to ASCII parser */}}
   const head=new TextDecoder().decode(buf.slice(0,64));
   if(/Kaydara FBX Binary/.test(head))return Promise.reject(new Error('binary FBX could not be read — try an ASCII FBX export'));
+  impCap.animNote='geometry-only fallback parser (animation is not read by it)';
   return Promise.resolve(parseFBXAscii(new TextDecoder().decode(buf)));
 }
 function parseFBXAscii(text){
@@ -1547,6 +1572,7 @@ function parseFBXAscii(text){
   return tris;
 }
 function elsByLocal(root,name){return Array.prototype.filter.call(root.getElementsByTagName('*'),e=>e.localName===name)}
+function parse3MFColor(s){if(!s)return null;const m=String(s).trim().match(/^#([0-9a-fA-F]{6})/);return m?parseInt(m[1],16):null}
 async function parse3MFBuffer(buf){
   if(typeof JSZip==='undefined')throw new Error('3MF reader unavailable (JSZip not loaded)');
   const zip=await JSZip.loadAsync(buf);
@@ -1554,21 +1580,45 @@ async function parse3MFBuffer(buf){
   if(!modelFile)throw new Error('no .model part found in that 3MF');
   const xml=new DOMParser().parseFromString(await modelFile.async('string'),'text/xml');
   if(xml.getElementsByTagName('parsererror').length)throw new Error('could not parse the 3MF model XML');
+  /* Color resources: <basematerials> (core spec) and <colorgroup>
+     (3MF materials & properties extension). Triangles reference them
+     with pid + pindex, or per-vertex with pid + p1/p2/p3. */
+  const resources={};
+  elsByLocal(xml,'basematerials').forEach(bm=>{const cols=[];elsByLocal(bm,'base').forEach(b=>cols.push(parse3MFColor(b.getAttribute('displaycolor'))));resources[bm.getAttribute('id')]={kind:'base materials',colors:cols}});
+  elsByLocal(xml,'colorgroup').forEach(cg=>{const cols=[];elsByLocal(cg,'color').forEach(c=>cols.push(parse3MFColor(c.getAttribute('color'))));resources[cg.getAttribute('id')]={kind:'color group',colors:cols}});
   const objects={};
   elsByLocal(xml,'object').forEach(ob=>{
-    const id=ob.getAttribute('id');const rec={verts:[],tris:[],comps:[]};
+    const id=ob.getAttribute('id');const rec={verts:[],tris:[],comps:[],pid:ob.getAttribute('pid'),pindex:ob.getAttribute('pindex')};
     elsByLocal(ob,'vertex').forEach(vx=>rec.verts.push([parseFloat(vx.getAttribute('x'))||0,parseFloat(vx.getAttribute('y'))||0,parseFloat(vx.getAttribute('z'))||0]));
-    elsByLocal(ob,'triangle').forEach(tr=>rec.tris.push([+tr.getAttribute('v1'),+tr.getAttribute('v2'),+tr.getAttribute('v3')]));
+    elsByLocal(ob,'triangle').forEach(tr=>rec.tris.push({ix:[+tr.getAttribute('v1'),+tr.getAttribute('v2'),+tr.getAttribute('v3')],pid:tr.getAttribute('pid'),pindex:tr.getAttribute('pindex'),p1:tr.getAttribute('p1'),p2:tr.getAttribute('p2'),p3:tr.getAttribute('p3')}));
     elsByLocal(ob,'component').forEach(c=>rec.comps.push({id:c.getAttribute('objectid'),m:parse3MFTransform(c.getAttribute('transform'))}));
     objects[id]=rec;
   });
   const applyM=(m,p)=>m?[p[0]*m[0]+p[1]*m[3]+p[2]*m[6]+m[9],p[0]*m[1]+p[1]*m[4]+p[2]*m[7]+m[10],p[0]*m[2]+p[1]*m[5]+p[2]*m[8]+m[11]]:p;
   const mulM=(A,B)=>{if(!A)return B;if(!B)return A;const o=new Array(12);for(let r=0;r<3;r++)for(let c=0;c<3;c++)o[r*3+c]=A[r*3+0]*B[0*3+c]+A[r*3+1]*B[1*3+c]+A[r*3+2]*B[2*3+c];for(let c=0;c<3;c++)o[9+c]=A[9]*B[0*3+c]+A[10]*B[1*3+c]+A[11]*B[2*3+c]+B[9+c];return o};
-  const out=[];const emit=(id,m,depth)=>{const rec=objects[id];if(!rec||depth>8)return;rec.tris.forEach(ix=>{if(rec.verts[ix[0]]&&rec.verts[ix[1]]&&rec.verts[ix[2]])out.push(ix.map(i=>applyM(m,rec.verts[i])))});rec.comps.forEach(c=>emit(c.id,mulM(c.m,m),depth+1))};
+  const info={colored:0,total:0,vertexColored:0,resourceKinds:[],resourceCount:Object.keys(resources).length};
+  const triColor=(rec,t)=>{
+    const pid=t.pid!=null?t.pid:rec.pid;if(pid==null)return null;
+    const res=resources[pid];if(!res)return null;
+    const at=i=>(i==null||i==='')?null:res.colors[+i];
+    if(t.p1!=null||t.p2!=null||t.p3!=null){
+      /* per-vertex colors — the app's color system is per-face, so the
+         face takes the average of its three vertex colors */
+      const cs=[at(t.p1),at(t.p2),at(t.p3)];let r=0,g=0,b=0,n=0;
+      cs.forEach(c=>{if(c!=null){r+=(c>>16)&255;g+=(c>>8)&255;b+=c&255;n++}});
+      if(!n)return null;
+      info.vertexColored++;
+      return ((Math.round(r/n)<<16)|(Math.round(g/n)<<8)|Math.round(b/n));
+    }
+    return at(t.pindex!=null?t.pindex:rec.pindex);
+  };
+  const out=[],outColors=[];const emit=(id,m,depth)=>{const rec=objects[id];if(!rec||depth>8)return;rec.tris.forEach(t=>{if(rec.verts[t.ix[0]]&&rec.verts[t.ix[1]]&&rec.verts[t.ix[2]]){out.push(t.ix.map(i=>applyM(m,rec.verts[i])));outColors.push(triColor(rec,t))}});rec.comps.forEach(c=>emit(c.id,mulM(c.m,m),depth+1))};
   const items=elsByLocal(xml,'item');
   if(items.length)items.forEach(it=>emit(it.getAttribute('objectid'),parse3MFTransform(it.getAttribute('transform')),0));
   else Object.keys(objects).forEach(id=>emit(id,null,0));
-  return out;
+  info.total=out.length;info.colored=outColors.filter(c=>c!=null).length;
+  info.resourceKinds=Array.from(new Set(Object.values(resources).map(r=>r.kind)));
+  return {tris:out,colors:info.colored?outColors:null,info:info};
 }
 function parse3MFTransform(s){if(!s)return null;const n=s.trim().split(/\s+/).map(parseFloat);return n.length===12&&n.every(Number.isFinite)?n:null}
 const IMPORT_EXTS=['stl','obj','glb','gltf','ply','3mf','fbx'];
@@ -1587,7 +1637,7 @@ function handleImportFile(file){
       else if(ext==='ply'){finishImport(finalizeImport(parsePLYBuffer(buf),name,'PLY',true))}
       else if(ext==='glb'||ext==='gltf'){const lbl=ext==='glb'?'GLB':'glTF';const cleanFirst=(impCap.missingNames&&impCap.missingNames.length)?sanitizeGLTFBuffer(buf,ext):null;if(cleanFirst){/* external texture files were referenced but not included — load the texture-stripped copy first so the browser never fires doomed fetches for them (the missing names are reported in the UI) */parseGLTFBuffer(cleanFirst).then(tris=>finishImport(finalizeImport(tris,name,lbl,true))).catch(()=>{parseGLTFBuffer(buf).then(tris=>finishImport(finalizeImport(tris,name,lbl,true))).catch(fail)})}else{parseGLTFBuffer(buf).then(tris=>finishImport(finalizeImport(tris,name,lbl,true))).catch(err=>{const clean=sanitizeGLTFBuffer(buf,ext);if(clean){parseGLTFBuffer(clean).then(tris=>finishImport(finalizeImport(tris,name,lbl,true))).catch(fail)}else fail(err)})}}
       else if(ext==='fbx'){parseFBXBuffer(buf).then(tris=>finishImport(finalizeImport(tris,name,'FBX',true))).catch(fail)}
-      else if(ext==='3mf'){parse3MFBuffer(buf).then(tris=>finishImport(finalizeImport(tris,name,'3MF',false))).catch(fail)}
+      else if(ext==='3mf'){parse3MFBuffer(buf).then(r=>{const p=finalizeImport(r.tris,name,'3MF',false);p.colors=r.colors;p.colorInfo=r.info;finishImport(p)}).catch(fail)}
     }catch(err){fail(err)}
   };
   if(file.arrayBuffer){file.arrayBuffer().then(done).catch(()=>{const r=new FileReader();r.onload=()=>done(r.result);r.readAsArrayBuffer(file)})}else{const r=new FileReader();r.onload=()=>done(r.result);r.readAsArrayBuffer(file)}
@@ -1595,7 +1645,7 @@ function handleImportFile(file){
 function handleSTLFile(file){handleImportFile(file)}
 window.__importInfo=function(){return window.__importedSTLInfo||null};
 window.__importParsers={finalizeImport:finalizeImport,parseFBXAscii:parseFBXAscii};
-function clearImported(){if(typeof teardownImportDisplay==='function')teardownImportDisplay();importedSTL=null;window.__importedSTLInfo=null;if(typeof ed!=='undefined')ed.stale=true;if(typeof sculptKind!=='undefined'&&sculptKind==='import'){sculptMesh=null;sculptKind=null;undoStack=[];redoStack=[];weldCache=null}if(importedMesh&&typeof THREE!=='undefined'&&scene){scene.remove(importedMesh);importedMesh.geometry.dispose();importedMesh=null}const fi=document.getElementById('stlFile');if(fi)fi.value='';renderImportedMeta();if(!figureChosen)showStart()}
+function clearImported(){if(typeof teardownImportDisplay==='function')teardownImportDisplay();importedSTL=null;window.__importedSTLInfo=null;if(typeof fbxAnimOnImport==='function')fbxAnimOnImport();if(typeof ed!=='undefined')ed.stale=true;if(typeof sculptKind!=='undefined'&&sculptKind==='import'){sculptMesh=null;sculptKind=null;undoStack=[];redoStack=[];weldCache=null}if(importedMesh&&typeof THREE!=='undefined'&&scene){scene.remove(importedMesh);importedMesh.geometry.dispose();importedMesh=null}const fi=document.getElementById('stlFile');if(fi)fi.value='';renderImportedMeta();if(!figureChosen)showStart()}
 function toggleImportOverlay(){importOverlay=!importOverlay;const b=document.getElementById('importOverlayBtn');if(b)b.textContent=importOverlay?'Show side-by-side':'Overlay on figure';showImportedMesh()}
 function importedTris(){if(!importedSTL)return[];const sc=currentScale/(importedSTL.dims.h||1),cx=(importedSTL.min[0]+importedSTL.max[0])/2,cy=(importedSTL.min[1]+importedSTL.max[1])/2,minZ=importedSTL.min[2];return importedSTL.tris.map(tr=>tr.map(v=>[(v[0]-cx)*sc,(v[1]-cy)*sc,(v[2]-minZ)*sc]))}
 // ---------- Multi-format export (STL / OBJ / GLB / 3MF) ----------
@@ -3119,7 +3169,7 @@ function mdWeld(){
 function mdMarkSeam(){
   if(!md.selEdges.size){statusSel('Select edge(s) first, then Mark seam');return}
   md.selEdges.forEach(k=>uv.seams.add(k));
-  statusSel(md.selEdges.size+' seam edge(s) marked — see UV tab');uvDraw();
+  statusSel(md.selEdges.size+' seam edge(s) marked — see UV tab');uvDraw();if(typeof uvSeamInfo==='function')uvSeamInfo();
 }
 /* knife tool — points on the mesh, split with edSplitField in soup-local space */
 var knife={on:false,pts:[]};
@@ -3785,7 +3835,7 @@ function uvApplyToGeometry(){
   for(var i=0;i<Math.min(n*2,uv.data.length);i++)arr[i]=uv.data[i];
   g.setAttribute('uv',new THREE.BufferAttribute(arr,2));
 }
-function uvEnter(){if(uv.data)uvDraw()}
+function uvEnter(){if(uv.data)uvDraw();uvSeamInfo()}
 function uvIslandFaces(){if(uv.selIsland===-2)return null;if(uv.selIsland<0||!uv.islands[uv.selIsland])return null;return uv.islands[uv.selIsland]}
 function uvDraw(){
   var cv=$('uvCanvas');if(!cv)return;var ctx=cv.getContext('2d');var W=cv.width,H=cv.height;
@@ -3841,6 +3891,105 @@ function uvPack(){
   var totalH=y+rowH;if(totalH>1)scale=1/totalH;
   placed.forEach(p=>{p.b.faces.forEach(f=>{for(var k=0;k<3;k++){var o=(f*3+k)*2;uv.data[o]=(uv.data[o]+p.ox)*scale;uv.data[o+1]=(uv.data[o+1]+p.oy)*scale}})});
   uvApplyToGeometry();uvDraw();statusSel('Islands shelf-packed');
+}
+/* ---------- seam-based unwrap ----------
+   Islands are the face groups connected across NON-seam edges. Each
+   island is unfolded by BFS hinge unfolding: the seed face is laid out
+   with its true edge lengths and every neighbour is rotated flat
+   around the shared edge (placed by its two distances to the shared
+   vertices, on the opposite side from the face it came from). Edge
+   lengths are exact; a curved island can overlap itself in 2D — that
+   is the honest behaviour of an isometric unfold, and more seams are
+   the fix, exactly as in Blender. Islands are then shelf-packed. */
+function uvSeamInfo(msg){
+  var e=$('uvSeamInfo');if(!e)return;
+  e.textContent=msg||(uv.seams.size?('Seams marked: '+uv.seams.size+' edge(s). Unwrap along seams cuts the mesh there.'):('No seams marked yet — without seams, each connected part unwraps as a single island.'));
+}
+function uvClearSeams(){uv.seams.clear();uvSeamInfo();uvDraw();statusSel('Seams cleared')}
+function uvAutoSeams(){
+  if(!ensureSculptTarget()){statusSel('No edit target for UVs');return}
+  var ang=parseFloat(($('seamAngle')||{}).value)||45;
+  var w=toIndexed(1e-5),v=w.v,idx=w.idx,nf=Math.floor(idx.length/3);
+  var fn=new Float32Array(nf*3);
+  for(var f=0;f<nf;f++){var a=idx[f*3],b=idx[f*3+1],c=idx[f*3+2];
+    var ux=v[b*3]-v[a*3],uy=v[b*3+1]-v[a*3+1],uz=v[b*3+2]-v[a*3+2],vx=v[c*3]-v[a*3],vy=v[c*3+1]-v[a*3+1],vz=v[c*3+2]-v[a*3+2];
+    var nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,l=Math.hypot(nx,ny,nz)||1;fn[f*3]=nx/l;fn[f*3+1]=ny/l;fn[f*3+2]=nz/l}
+  var ek=function(a,b){return a<b?a+'_'+b:b+'_'+a};
+  var ef=new Map();
+  for(var f2=0;f2<nf;f2++){var t=[idx[f2*3],idx[f2*3+1],idx[f2*3+2]];for(var e=0;e<3;e++){var k=ek(t[e],t[(e+1)%3]);if(!ef.has(k))ef.set(k,[]);ef.get(k).push(f2)}}
+  var cosT=Math.cos(ang*Math.PI/180),added=0;
+  ef.forEach(function(fs,k){if(fs.length!==2)return;var a=fs[0],b=fs[1];var d=fn[a*3]*fn[b*3]+fn[a*3+1]*fn[b*3+1]+fn[a*3+2]*fn[b*3+2];if(d<cosT&&!uv.seams.has(k)){uv.seams.add(k);added++}});
+  uvSeamInfo();uvDraw();
+  statusSel('Auto-marked '+added+' crease edge(s) sharper than '+ang+'° as seams ('+uv.seams.size+' total)');
+}
+function uvSeamUnwrap(){
+  if(!ensureSculptTarget()){statusSel('No edit target for UVs');return}
+  var w=toIndexed(1e-5),v=w.v,idx=w.idx,nf=Math.floor(idx.length/3);
+  if(!nf){statusSel('Nothing to unwrap');return}
+  var ek=function(a,b){return a<b?a+'_'+b:b+'_'+a};
+  var ef=new Map();
+  for(var f=0;f<nf;f++){var t0=[idx[f*3],idx[f*3+1],idx[f*3+2]];for(var e=0;e<3;e++){var k=ek(t0[e],t0[(e+1)%3]);if(!ef.has(k))ef.set(k,[]);ef.get(k).push(f)}}
+  var adj=new Map();
+  function link(f,g,a,b){if(!adj.has(f))adj.set(f,[]);adj.get(f).push({to:g,a:a,b:b})}
+  ef.forEach(function(fs,k){if(fs.length!==2||uv.seams.has(k))return;var ab=k.split('_'),a=+ab[0],b=+ab[1];link(fs[0],fs[1],a,b);link(fs[1],fs[0],a,b)});
+  var comp=new Int32Array(nf).fill(-1),islands=[];
+  for(var s=0;s<nf;s++){
+    if(comp[s]>=0)continue;
+    var id=islands.length,stack=[s],faces=[];comp[s]=id;
+    while(stack.length){var cf=stack.pop();faces.push(cf);(adj.get(cf)||[]).forEach(function(n){if(comp[n.to]<0){comp[n.to]=id;stack.push(n.to)}})}
+    islands.push(faces);
+  }
+  var P=function(u){return [v[u*3],v[u*3+1],v[u*3+2]]};
+  var dist=function(p,q){var dx=p[0]-q[0],dy=p[1]-q[1],dz=p[2]-q[2];return Math.sqrt(dx*dx+dy*dy+dz*dz)};
+  var out=new Float32Array(nf*6),stray=0;
+  islands.forEach(function(faces){
+    var uv2=new Map();
+    function laySeed(f,ox,oy){
+      var t=[idx[f*3],idx[f*3+1],idx[f*3+2]],pa=P(t[0]),pb=P(t[1]),pc=P(t[2]);
+      var d01=dist(pa,pb),d02=dist(pa,pc),d12=dist(pb,pc);
+      uv2.set(t[0],[ox,oy]);uv2.set(t[1],[ox+d01,oy]);
+      var x=d01>1e-12?(d02*d02-d12*d12+d01*d01)/(2*d01):0;
+      uv2.set(t[2],[ox+x,oy+Math.sqrt(Math.max(0,d02*d02-x*x))]);
+    }
+    var seed=faces[0];laySeed(seed,0,0);
+    var placedFaces=new Set([seed]),queue=[seed];
+    while(queue.length){
+      var f=queue.shift(),tf=[idx[f*3],idx[f*3+1],idx[f*3+2]];
+      (adj.get(f)||[]).forEach(function(n){
+        if(placedFaces.has(n.to))return;
+        var tg=[idx[n.to*3],idx[n.to*3+1],idx[n.to*3+2]];
+        var cN=tg.find(function(u){return u!==n.a&&u!==n.b});
+        var dN=tf.find(function(u){return u!==n.a&&u!==n.b});
+        var A=uv2.get(n.a),B=uv2.get(n.b);if(!A||!B||cN==null)return;
+        var pa=P(n.a),pb=P(n.b),pc=P(cN);
+        var dAB=dist(pa,pb),dAC=dist(pa,pc),dBC=dist(pb,pc);if(dAB<1e-12)return;
+        var ex=(B[0]-A[0])/dAB,ey=(B[1]-A[1])/dAB;
+        var x=(dAC*dAC-dBC*dBC+dAB*dAB)/(2*dAB),h=Math.sqrt(Math.max(0,dAC*dAC-x*x));
+        var sign=1;
+        if(dN!=null&&uv2.has(dN)){var D=uv2.get(dN);var cr=(B[0]-A[0])*(D[1]-A[1])-(B[1]-A[1])*(D[0]-A[0]);sign=cr>0?-1:1}
+        uv2.set(cN,[A[0]+ex*x+(-ey)*h*sign,A[1]+ey*x+ex*h*sign]);
+        placedFaces.add(n.to);queue.push(n.to);
+      });
+    }
+    faces.forEach(function(f){
+      if(!placedFaces.has(f)){stray++;laySeed(f,stray*3,-(stray%7)*3-3);placedFaces.add(f)}
+      var t=[idx[f*3],idx[f*3+1],idx[f*3+2]];
+      for(var k=0;k<3;k++){var p=uv2.get(t[k]),o=(f*3+k)*2;out[o]=p?p[0]:0;out[o+1]=p?p[1]:0}
+    });
+  });
+  uv.data=out;uv.proj='seam';uv.islands=islands;uv.selIsland=-1;
+  uv.weldUV=new Float32Array(v.length/3*2);var seen=new Uint8Array(v.length/3);
+  for(var c=0;c<idx.length;c++){var uu=idx[c];if(!seen[uu]){seen[uu]=1;uv.weldUV[uu*2]=out[c*2];uv.weldUV[uu*2+1]=out[c*2+1]}}
+  /* normalise into 0..1, then shelf-pack the islands */
+  var mn=[1e30,1e30],mx=[-1e30,-1e30];
+  for(var i2=0;i2<out.length;i2+=2){mn[0]=Math.min(mn[0],out[i2]);mn[1]=Math.min(mn[1],out[i2+1]);mx[0]=Math.max(mx[0],out[i2]);mx[1]=Math.max(mx[1],out[i2+1])}
+  var sc=0.98/Math.max(mx[0]-mn[0],mx[1]-mn[1],1e-9);
+  for(var i3=0;i3<out.length;i3+=2){out[i3]=(out[i3]-mn[0])*sc+0.01;out[i3+1]=(out[i3+1]-mn[1])*sc+0.01}
+  uvPack();
+  uvApplyToGeometry();uvDraw();
+  var info=$('uvInfo');if(info)info.textContent='Seam unwrap: '+islands.length+' island(s) from '+uv.seams.size+' seam edge(s) — unfolded with true edge lengths, then packed. Click an island to select it, drag to move it.';
+  uvSeamInfo('Last unwrap: '+islands.length+' island(s), '+uv.seams.size+' seam edge(s) used. Seams marked: '+uv.seams.size+'.');
+  statusSel('Seam unwrap: '+islands.length+' island(s) unfolded and packed');
 }
 function uvResetSel(){uv.selIsland=(uv.selIsland===-2?-1:-2);uvDraw();var i=$('uvInfo');if(i)i.textContent=uv.selIsland===-2?'All islands selected (transforms apply per island — pick one island for scale/rotate).':'Selection cleared.'}
 (function(){
@@ -6019,6 +6168,7 @@ function studioTick(){
     }
     fxParticlesTick(dt);
     clothTick(dt);
+    if(typeof fbxAnimTick==='function')fbxAnimTick(dt);
     if(gz.group&&gz.target&&gz.target.getPos){
       gz.group.position.copy(gz.target.getPos());
       var d=camera.position.distanceTo(gz.group.position);
@@ -6207,8 +6357,8 @@ window.__mocapTest=function(){
    is untouched — this layer only controls how the imported model
    is presented in the viewport.
    ================================================================ */
-var impCap={root:null,geo:null,kind:null,missingNames:[],mtlLibs:[],fileName:''};
-function resetImpCap(ext,name){impCap={root:null,geo:null,kind:ext,missingNames:[],mtlLibs:[],fileName:name}}
+var impCap={root:null,geo:null,kind:null,missingNames:[],mtlLibs:[],fileName:'',animClips:[],animClipObjs:[],animNote:''};
+function resetImpCap(ext,name){impCap={root:null,geo:null,kind:ext,missingNames:[],mtlLibs:[],fileName:name,animClips:[],animClipObjs:[],animNote:''}}
 function scanGLTFImages(buf,ext){
   var names=[];
   try{
@@ -6287,12 +6437,46 @@ function impVolumeCentroid(){
   if(Math.abs(V)<1e-12)return null;
   return {x:sx/V,y:sy/V,z:sz/V};
 }
+/* Cross-section profile along the model's height (stored z = display
+   up): total triangle area per height band. A standing figure's widest
+   band (chest / shoulders / hips) sits in the top half; upside-down it
+   sits in the bottom half. Returns the centre fraction of the widest
+   band, or null when there is nothing to measure. */
+function impHeightProfile(){
+  if(!importedSTL||!importedSTL.tris||!importedSTL.tris.length)return null;
+  var mn=importedSTL.min[2],h=importedSTL.dims.h||1;
+  var bands=new Array(12).fill(0),tot=0;
+  importedSTL.tris.forEach(function(tr){
+    var a=tr[0],b=tr[1],c=tr[2];
+    var ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];
+    var area=0.5*Math.hypot(uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx);
+    var f=((a[2]+b[2]+c[2])/3-mn)/h,bi=Math.max(0,Math.min(11,Math.floor(f*12)));
+    bands[bi]+=area;tot+=area;
+  });
+  if(!(tot>0))return null;
+  var pk=0;for(var i=1;i<12;i++)if(bands[i]>bands[pk])pk=i;
+  return {peakFrac:(pk+0.5)/12};
+}
 function detectImpOrient(dims,manual){
   var dx=dims.w,dy=dims.h,dz=dims.d;
   if(!importedSTL)return 'none';
   var cen=impVolumeCentroid();
   var ctrX=(importedSTL.min[0]+importedSTL.max[0])/2;
   var ctrZ=-(importedSTL.min[1]+importedSTL.max[1])/2;
+  var hFrac=cen?(cen.y-importedSTL.min[2])/(dy||1):0.5;
+  /* Upside-down but otherwise upright: the height is already the
+     vertical axis and the model is much taller than it is wide or deep
+     (so a standing quadruped, whose mass also rides low or high, is
+     never mistaken for one), but its mass centroid sits in the bottom
+     half and its widest cross-section band is down low too — the heavy
+     body is at the bottom and the head is underneath it. */
+  function upsideDown(){
+    if(!cen)return false;
+    if(!(dy>dx*1.25&&dy>dz*1.25))return false;
+    if(hFrac>=0.50)return false;
+    var prof=impHeightProfile();
+    return !!(prof&&prof.peakFrac<0.45);
+  }
   /* Height along display Z (lying on its back/front, or a Z-up file):
      the heavy end is the base. Fallback is +Z up, which is the correct
      read of a Z-up export through this import pipeline. */
@@ -6310,14 +6494,15 @@ function detectImpOrient(dims,manual){
   if(manual){
     if(dz>=dx&&dz>dy*1.02)return pickZ();
     if(dx>dz&&dx>dy*1.02)return pickX();
+    if(upsideDown())return 'x180';
     return 'none';
   }
   /* Quadruped guard: a standing four-legged model's mass rides high on
      its legs (body up top, thin legs below) — never rotate those. */
-  var hFrac=cen?(cen.y-importedSTL.min[2])/(dy||1):0.5;
   if(hFrac>0.58)return 'none';
   if(dz>=dx&&dz>dy*1.6)return pickZ();
   if(dx>dz&&dx>dy*1.4)return pickX();
+  if(upsideDown())return 'x180';
   return 'none';
 }
 function inspectImpTextures(root){
@@ -6340,7 +6525,16 @@ function impTextureReport(kind){
   var insp=inspectImpTextures(impCap.root);
   impDisplay.found=insp.found; impDisplay.missing=insp.missing; impDisplay.colored=insp.colored;
   if(kind==='stl')return 'Textures: STL files carry no textures or material colors — flat view only.';
-  if(kind==='3mf')return 'Textures: this importer reads the 3MF geometry only, so any colors in the file are not shown — flat view only.';
+  if(kind==='3mf'){
+    var ref=impDisplay.parsedRef,ci=ref&&ref.colorInfo;
+    if(ref&&ref.colors&&ci&&ci.colored>0){
+      var src=ci.resourceKinds.length?ci.resourceKinds.join(' + '):'color data';
+      var msg='Colors: showing the colors stored in this 3MF — '+ci.colored.toLocaleString()+' of '+ci.total.toLocaleString()+' triangles carry color from '+src+(ci.vertexColored?' ('+ci.vertexColored.toLocaleString()+' of them from per-vertex colors, averaged per face)':'')+'.';
+      if(ci.colored<ci.total)msg+=' The other '+(ci.total-ci.colored).toLocaleString()+' triangles have no color data in the file and show in the default grey.';
+      return msg;
+    }
+    return 'Colors: this 3MF carries no color or material data — no base materials or color groups were found in the file, so there are no colors to show. Flat view only.';
+  }
   if(kind==='restored')return 'Textures: project files save geometry only, so a restored import shows flat — re-import the original file to see its textures.';
   if(kind==='ply'){
     if(impCap.geo&&impCap.geo.attributes&&impCap.geo.attributes.color)return 'Textures: showing the vertex colors stored in this PLY.';
@@ -6551,7 +6745,7 @@ function fitToView(){
 })();
 window.__impTest={
   state:function(){
-    var out={mode:impDisplay.mode,orient:impDisplay.orient,orientAuto:impDisplay.orientAuto,hasTexGroup:!!impDisplay.texGroup,found:impDisplay.found,missing:impDisplay.missing.length,texMsg:impDisplay.texMsg,meshVisible:importedMesh?importedMesh.visible:null,texVisible:impDisplay.texGroup?impDisplay.texGroup.visible:null};
+    var out={mode:impDisplay.mode,orient:impDisplay.orient,orientAuto:impDisplay.orientAuto,hasTexGroup:!!impDisplay.texGroup,found:impDisplay.found,missing:impDisplay.missing.length,texMsg:impDisplay.texMsg,meshVisible:importedMesh?importedMesh.visible:null,texVisible:impDisplay.texGroup?impDisplay.texGroup.visible:null,coloredTris:(importedSTL&&importedSTL.colors)?importedSTL.colors.filter(function(c){return c!=null}).length:0,hasColorAttr:!!(importedMesh&&importedMesh.geometry&&importedMesh.geometry.attributes&&importedMesh.geometry.attributes.color),fbxClips:(typeof impCap!=='undefined'&&impCap.animClips)?impCap.animClips.length:0};
     if(impDisplay.texGroup&&typeof THREE!=='undefined'){
       var b=new THREE.Box3().setFromObject(impDisplay.texGroup),s=b.getSize(new THREE.Vector3());
       out.texBoxMinY=+b.min.y.toFixed(3); out.texSize=[+s.x.toFixed(2),+s.y.toFixed(2),+s.z.toFixed(2)];
@@ -6567,6 +6761,194 @@ window.__impTest={
   }
 };
 if(window.__studioTest)window.__studioTest.impView=function(){return window.__impTest.state()};
+</script>
+<script>
+/* ================================================================
+   Viewport snapshot (Export image) + FBX animation clips.
+   Snapshot renders the live scene — current camera, lights,
+   materials and textures — into an off-screen render target at the
+   chosen resolution and downloads it as a PNG. With the transparent
+   option the scene background and fog are dropped for that one
+   render, so the PNG keeps a real alpha channel.
+   ================================================================ */
+function snapshotRender(W,H,transparent){
+  if(typeof THREE==='undefined'||typeof renderer==='undefined'||!renderer||typeof scene==='undefined'||!scene||typeof camera==='undefined'||!camera)return null;
+  var rt=new THREE.WebGLRenderTarget(W,H);
+  var prevAspect=camera.aspect,prevBg=scene.background,prevFog=scene.fog,prevTarget=null,prevClear=null,prevAlpha=1;
+  try{prevTarget=renderer.getRenderTarget();prevClear=renderer.getClearColor().clone();prevAlpha=renderer.getClearAlpha()}catch(e){}
+  try{
+    camera.aspect=W/H;camera.updateProjectionMatrix();
+    if(transparent){scene.background=null;scene.fog=null;renderer.setClearColor(0x000000,0)}
+    renderer.setRenderTarget(rt);
+    renderer.render(scene,camera);
+    var buf=new Uint8Array(W*H*4);
+    renderer.readRenderTargetPixels(rt,0,0,W,H,buf);
+    var cv=document.createElement('canvas');cv.width=W;cv.height=H;
+    var ctx=cv.getContext('2d');var img=ctx.createImageData(W,H);var row=W*4;
+    for(var y=0;y<H;y++)img.data.set(buf.subarray((H-1-y)*row,(H-y)*row),y*row);
+    ctx.putImageData(img,0,0);
+    return cv;
+  }catch(e){return null}
+  finally{
+    camera.aspect=prevAspect;camera.updateProjectionMatrix();
+    scene.background=prevBg;scene.fog=prevFog;
+    try{renderer.setRenderTarget(prevTarget);if(prevClear)renderer.setClearColor(prevClear,prevAlpha)}catch(e){}
+    rt.dispose();
+    if(typeof resize==='function')resize();
+  }
+}
+function snapshotExport(){
+  if(typeof renderer==='undefined'||!renderer){statusSel('Export image needs the 3D view — it is unavailable right now');return null}
+  var mode=($('snapRes')||{}).value||'1';
+  var transp=!!(($('snapAlpha')||{}).checked);
+  var cw=Math.max(64,(typeof wrap!=='undefined'&&wrap&&wrap.clientWidth)||renderer.domElement.clientWidth||800);
+  var ch=Math.max(64,(typeof wrap!=='undefined'&&wrap&&wrap.clientHeight)||renderer.domElement.clientHeight||600);
+  var W,H;
+  if(mode==='2048'||mode==='4096'){var L=+mode,asp=cw/ch;if(asp>=1){W=L;H=Math.round(L/asp)}else{H=L;W=Math.round(L*asp)}}
+  else{var s=parseFloat(mode)||1;W=Math.round(cw*s);H=Math.round(ch*s)}
+  W=Math.max(64,Math.min(8192,W));H=Math.max(64,Math.min(8192,H));
+  var cv=snapshotRender(W,H,transp);
+  if(!cv){statusSel('Snapshot failed — the 3D view did not render');return null}
+  if(cv.toBlob)cv.toBlob(function(blob){
+    if(!blob){statusSel('Snapshot failed — could not encode the PNG');return}
+    var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='skellersheller-snapshot-'+W+'x'+H+'.png';a.click();
+    setTimeout(function(){URL.revokeObjectURL(a.href)},3000);
+  },'image/png');
+  statusSel('Snapshot exported: '+W+'×'+H+' PNG'+(transp?' with a transparent background':''));
+  return {w:W,h:H,transparent:transp};
+}
+/* ---------- FBX animation clips ----------
+   Clips arrive on impCap.root.animations (captured at import). Play
+   drives a THREE.AnimationMixer on the loader scene — so the import
+   switches to its textured/loader view, since the flat triangle soup
+   has no bones to move. Apply to timeline sets the timeline length
+   to the clip and lets scrubbing / timeline playback drive the
+   clip's time. */
+var fbxAnim={mixer:null,action:null,idx:-1,playing:false,applied:false,root:null};
+function fbxAnimStop(){
+  if(fbxAnim.action){try{fbxAnim.action.stop()}catch(e){}}
+  fbxAnim.action=null;fbxAnim.idx=-1;fbxAnim.playing=false;fbxAnim.applied=false;
+}
+function fbxAnimPlay(i){
+  if(typeof THREE==='undefined'||!impCap.root||!impCap.animClipObjs||!impCap.animClipObjs[i]){statusSel('That clip is no longer available — re-import the FBX');return}
+  if(typeof impSetView==='function'&&impDisplay.mode!=='textured')impSetView('textured');
+  if(fbxAnim.root!==impCap.root||!fbxAnim.mixer){fbxAnim.mixer=new THREE.AnimationMixer(impCap.root);fbxAnim.root=impCap.root}
+  if(fbxAnim.action)try{fbxAnim.action.stop()}catch(e){}
+  fbxAnim.action=fbxAnim.mixer.clipAction(impCap.animClipObjs[i]);
+  fbxAnim.action.reset();fbxAnim.action.play();
+  fbxAnim.idx=i;fbxAnim.playing=true;fbxAnim.applied=false;
+  fbxAnimRenderUI();
+  statusSel('Playing FBX clip “'+impCap.animClips[i].name+'” ('+impCap.animClips[i].duration+'s) on the imported model');
+}
+function fbxAnimPause(){
+  fbxAnim.playing=false;fbxAnim.applied=false;fbxAnimRenderUI();statusSel('FBX clip paused');
+}
+function fbxAnimApply(i){
+  fbxAnimPlay(i);
+  if(!fbxAnim.action)return;
+  fbxAnim.applied=true;fbxAnim.playing=false;
+  var dur=impCap.animClips[i].duration||0;
+  var frames=Math.max(10,Math.round(dur*(anim.fps||24)));
+  animSetFrames(frames);
+  var tf=$('tlFrames');if(tf)tf.value=frames;
+  animApplyFrame(0);
+  fbxAnimRenderUI();
+  statusSel('Clip “'+impCap.animClips[i].name+'” applied to the timeline: '+frames+' frames at '+(anim.fps||24)+' fps — scrub the timeline or press its Play button to drive the clip');
+}
+function fbxAnimTick(dt){
+  if(!fbxAnim.mixer||!fbxAnim.action)return;
+  if(typeof impCap==='undefined'||impCap.root!==fbxAnim.root){fbxAnimStop();fbxAnimRenderUI();return}
+  if(fbxAnim.applied){
+    var clip=fbxAnim.action.getClip(),dur=(clip&&clip.duration)||1;
+    fbxAnim.action.time=((anim.cur/(anim.fps||24))%dur+dur)%dur;
+    fbxAnim.mixer.update(0);
+  }else if(fbxAnim.playing){
+    fbxAnim.mixer.update(dt);
+  }
+}
+function fbxAnimFillBox(box){
+  if(!box)return;
+  box.innerHTML='';
+  if(typeof importedSTL==='undefined'||!importedSTL||typeof impCap==='undefined'||impCap.kind!=='fbx'){box.style.display='none';return}
+  box.style.display='flex';
+  var head=document.createElement('div');
+  head.style.cssText='font-size:12px;font-weight:700';
+  head.textContent='FBX animation clips';
+  box.appendChild(head);
+  if(!impCap.animClips.length){
+    var none=document.createElement('div');
+    none.style.cssText='font-size:12px;color:var(--muted);line-height:1.5';
+    none.textContent=impCap.animNote?('No animation clips — this FBX was read with the '+impCap.animNote+', so any animation in the file could not be read.'):('This FBX contains no animation clips.');
+    box.appendChild(none);
+    return;
+  }
+  impCap.animClips.forEach(function(c,i){
+    var row=document.createElement('div');
+    row.className='keyrow'+(fbxAnim.idx===i?' on':'');
+    var nm=document.createElement('span');nm.style.flex='1';nm.textContent=c.name;
+    var du=document.createElement('span');du.style.cssText='color:var(--faint);font-size:11px;font-family:\'JetBrains Mono\',monospace';du.textContent=c.duration.toFixed(2)+'s';
+    var pb=document.createElement('button');pb.textContent=(fbxAnim.idx===i&&fbxAnim.playing)?'⏸ Pause':'▶ Play';
+    pb.onclick=function(){if(fbxAnim.idx===i&&fbxAnim.playing)fbxAnimPause();else fbxAnimPlay(i)};
+    var ab=document.createElement('button');ab.textContent='Apply to timeline';
+    ab.onclick=function(){fbxAnimApply(i)};
+    row.appendChild(nm);row.appendChild(du);row.appendChild(pb);row.appendChild(ab);
+    box.appendChild(row);
+  });
+  if(fbxAnim.idx>=0){
+    var note=document.createElement('div');
+    note.style.cssText='font-size:12px;color:var(--muted);line-height:1.5';
+    note.textContent=fbxAnim.applied?'This clip is applied to the timeline — scrubbing or playing the timeline drives it.':'Playing on the imported model (shown in its textured/loader view, where its bones live).';
+    box.appendChild(note);
+  }
+}
+function fbxAnimRenderUI(){
+  fbxAnimFillBox(document.getElementById('fbxAnimBox'));
+  var b2=document.getElementById('fbxAnimBox2');
+  if(b2){
+    if(typeof importedSTL==='undefined'||!importedSTL||typeof impCap==='undefined'||impCap.kind!=='fbx'){
+      b2.innerHTML='<div style="font-size:12px;color:var(--muted)">No FBX imported — import an FBX and any animation clips it carries will be listed here.</div>';
+    }else{
+      b2.style.cssText='display:flex;flex-direction:column;gap:6px';
+      fbxAnimFillBox(b2);
+    }
+  }
+}
+function fbxAnimOnImport(){
+  fbxAnimStop();
+  if(fbxAnim.mixer){fbxAnim.mixer=null;fbxAnim.root=null}
+  fbxAnimRenderUI();
+}
+fbxAnimRenderUI();
+/* ---------- verification hooks ---------- */
+window.__snapTest={
+  render:function(w,h,transp){
+    var cv=snapshotRender(w||320,h||240,!!transp);
+    if(!cv)return null;
+    var ctx=cv.getContext('2d'),d=ctx.getImageData(0,0,cv.width,cv.height).data,op=0,tr=0;
+    for(var i=3;i<d.length;i+=16){if(d[i]>10)op++;else tr++}
+    return {w:cv.width,h:cv.height,opaqueSamples:op,transparentSamples:tr};
+  },
+  exportPNG:function(){return snapshotExport()}
+};
+window.__fbxAnimTest={
+  state:function(){return {clips:(typeof impCap!=='undefined'?impCap.animClips:[]),idx:fbxAnim.idx,playing:fbxAnim.playing,applied:fbxAnim.applied,hasMixer:!!fbxAnim.mixer}},
+  play:function(i){fbxAnimPlay(i||0);return fbxAnim.idx},
+  apply:function(i){fbxAnimApply(i||0);return {applied:fbxAnim.applied,frames:anim.frames}}
+};
+if(window.__studioTest){
+  window.__studioTest.uvSeam=function(){
+    if(!testEnsureTarget())return {ok:false};
+    var sa=$('seamAngle');if(sa)sa.value=20;
+    uvAutoSeams();
+    var seams=uv.seams.size;
+    uvSeamUnwrap();
+    var inRange=true,finite=true;
+    if(uv.data){for(var i=0;i<uv.data.length;i++){if(!Number.isFinite(uv.data[i]))finite=false;if(uv.data[i]<-0.001||uv.data[i]>1.001)inRange=false}}
+    return {ok:!!(uv.data&&uv.islands.length>1&&inRange&&finite),islands:uv.islands.length,seams:seams,inRange:inRange,finite:finite};
+  };
+  window.__studioTest.fbxAnim=function(){return window.__fbxAnimTest.state()};
+  window.__studioTest.snapshot=function(){return window.__snapTest.render(320,240,true)};
+}
 </script>
 </body>
 </body>
