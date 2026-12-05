@@ -647,6 +647,7 @@ select.sel{width:100%;padding:9px;border-radius:8px;border:1px solid var(--line)
             <div style="display:flex;gap:8px"><button class="btn" style="flex:1" onclick="impStandUpright()">Stand upright</button><button class="btn" style="flex:1" onclick="fitToView()">Fit to view</button></div>
             <p class="imp-tex-status" style="font-size:12px;color:var(--muted);line-height:1.5;margin:0"></p>
             <p class="imp-orient-status" style="font-size:12px;color:var(--muted);line-height:1.5;margin:0"></p>
+            <p class="imp-color-status" style="font-size:12px;color:var(--muted);line-height:1.5;margin:0"></p>
             <div id="fbxAnimBox" style="display:none;flex-direction:column;gap:6px"></div>
           </div>
         </div>
@@ -737,6 +738,7 @@ select.sel{width:100%;padding:9px;border-radius:8px;border:1px solid var(--line)
         </div>
         <p class="note imp-tex-status"></p>
         <p class="note imp-orient-status"></p>
+        <p class="note imp-color-status"></p>
         <p class="label">Selection position (model units)</p>
         <div class="num3">
           <label>X <input type="number" id="mdX" step="0.01" onchange="mdSetAxis(0,this.value)"></label>
@@ -854,6 +856,12 @@ select.sel{width:100%;padding:9px;border-radius:8px;border:1px solid var(--line)
         <p class="note">Projection unwrap — planar / box / cylindrical / spherical, like Blender's projection modes. For an unwrap that follows marked seams, use <b>Seam unwrap</b> below. Marked seams are drawn red in the UV view.</p>
         <canvas id="uvCanvas" width="640" height="440"></canvas>
         <p class="note" id="uvInfo">No UVs yet — pick a projection. Click an island in the UV view to select it, drag to move it.</p>
+        <div id="uvOverlapWarn" hidden style="border:1px solid var(--red);border-radius:10px;padding:10px;background:color-mix(in srgb, var(--red) 8%, var(--panel2));margin-top:8px">
+          <b style="font-size:13px">Overlapping UVs detected</b>
+          <p class="note" id="uvOverlapText" style="margin:4px 0 8px"></p>
+          <div class="btnrow"><button class="btn btn-primary" onclick="uvAssistSeams()">Add more seams (assist)</button><button class="btn" onclick="uvCheckOverlaps()">Re-check</button></div>
+          <p class="note">The assist marks seams around the faces that fold over each other, then re-unwraps — splitting the island smaller each pass. You can also mark seams by hand in the Model tab.</p>
+        </div>
         <div class="btnrow">
           <button class="btn" onclick="uvIslandTransform('scaleUp')">Island +10%</button>
           <button class="btn" onclick="uvIslandTransform('scaleDn')">Island −10%</button>
@@ -864,7 +872,7 @@ select.sel{width:100%;padding:9px;border-radius:8px;border:1px solid var(--line)
           <button class="btn" onclick="uvResetSel()">Select all / none</button>
         </div>
         <p class="label">Seam unwrap</p>
-        <p class="note" style="margin-top:0">Mark seams on edges in the <b>Model tab</b> (Edge select mode → select edges → “Mark seam (UV)”), or auto-mark creases below. <b>Unwrap along seams</b> cuts the mesh at the seams and unfolds each island flat with its true edge lengths, then packs the islands into the 0–1 UV square. A curved island can overlap itself when flattened — mark more seams to split it smaller.</p>
+        <p class="note" style="margin-top:0">Mark seams on edges in the <b>Model tab</b> (Edge select mode → select edges → “Mark seam (UV)”), or auto-mark creases below. <b>Unwrap along seams</b> cuts the mesh at the seams and unfolds each island flat with its true edge lengths, then packs the islands into the 0–1 UV square. A curved island can overlap itself when flattened — after every unwrap the app checks for that, highlights any overlap red in the UV view with a plain warning, and the <b>assist</b> can add seams to split the island for you.</p>
         <div class="btnrow">
           <button class="btn btn-primary" onclick="uvSeamUnwrap()">Unwrap along seams</button>
           <button class="btn" onclick="uvClearSeams()">Clear seams</button>
@@ -1531,10 +1539,20 @@ let importedSTL=null,importedMesh=null,importOverlay=false;
 function parseSTLBuffer(buf){const dv=new DataView(buf);let tris=[],format='ascii',binCount=0,isBinary=false;if(buf.byteLength>=84){binCount=dv.getUint32(80,true);if(binCount>0&&84+binCount*50===buf.byteLength)isBinary=true}if(isBinary){format='binary';for(let i=0;i<binCount;i++){const o=84+i*50+12,vs=[];for(let k=0;k<3;k++)vs.push([dv.getFloat32(o+k*12,true),dv.getFloat32(o+k*12+4,true),dv.getFloat32(o+k*12+8,true)]);if(vs.every(v=>v.every(Number.isFinite)))tris.push(vs)}}else{const text=new TextDecoder().decode(buf);if(!/facet/i.test(text))throw new Error('no facets found — not an STL?');const verts=[],re=/vertex\s+([^\s]+)\s+([^\s]+)\s+([^\s]+)/g;let m;while((m=re.exec(text))!==null){const v=[parseFloat(m[1]),parseFloat(m[2]),parseFloat(m[3])];if(v.every(Number.isFinite))verts.push(v)}for(let i=0;i+2<verts.length;i+=3)tris.push([verts[i],verts[i+1],verts[i+2]])}if(!tris.length)throw new Error('no triangles found');const mn=[1e30,1e30,1e30],mx=[-1e30,-1e30,-1e30];tris.forEach(tr=>tr.forEach(v=>{for(let a=0;a<3;a++){mn[a]=Math.min(mn[a],v[a]);mx[a]=Math.max(mx[a],v[a])}}));const dims={w:mx[0]-mn[0],d:mx[1]-mn[1],h:mx[2]-mn[2]};if(!(dims.h>0)){dims.h=dims.d}return{name:'model.stl',format,tris,min:mn,max:mx,dims}}
 function escHtml(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function renderImportedMeta(){const el=document.getElementById('importMeta'),act=document.getElementById('importActions');if(!importedSTL){if(el)el.textContent='No model imported.';if(act)act.style.display='none';return}const d=importedSTL.dims,sc=currentScale/(d.h||1);if(el)el.innerHTML=`<b style="color:var(--ink)">${escHtml(importedSTL.name)}</b> — ${escHtml(importedSTL.fmtLabel||(importedSTL.format+' STL'))} · ${importedSTL.tris.length.toLocaleString()} triangles<br>${d.w.toFixed(1)} × ${d.d.toFixed(1)} × ${d.h.toFixed(1)} mm → ${currentScale} mm tall`;if(act)act.style.display='flex';window.__importedSTLInfo={name:importedSTL.name,format:importedSTL.format,triangles:importedSTL.tris.length,dims:{...d},scaledHeight:currentScale,scale:sc}}
-function showImportedMesh(){if(!importedSTL)return;if(typeof THREE==='undefined'||!scene||!figure.root||!figure.root.traverse)return;try{const box=new THREE.Box3().setFromObject(figure.root),size=new THREE.Vector3();box.getSize(size);const sceneH=size.y||2.9,sceneW=size.x||1,k=sceneH/(((typeof impTrueH==='function')&&impTrueH())||importedSTL.dims.h||1),cx=(importedSTL.min[0]+importedSTL.max[0])/2,cy=(importedSTL.min[1]+importedSTL.max[1])/2,minZ=importedSTL.min[2];importedSTL.view={k:k,cx:cx,cy:cy,minZ:minZ};const pos=new Float32Array(importedSTL.tris.length*9);importedSTL.tris.forEach((tr,i)=>{tr.forEach((v,k2)=>{const o=i*9+k2*3;pos[o]=(v[0]-cx)*k;pos[o+1]=(v[2]-minZ)*k;pos[o+2]=-(v[1]-cy)*k})});let dispW=importedSTL.dims.w*k;if(typeof impOrientP==='function'){const op=impOrientP(k);if(op){impApplyMatrixToPos(pos,op.P);dispW=op.width}}if(importedMesh){scene.remove(importedMesh);importedMesh.geometry.dispose()}const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.computeVertexNormals();const impHasColors=!!(importedSTL.colors&&importedSTL.colors.some(c=>c!=null));if(impHasColors){const carr=new Float32Array(importedSTL.tris.length*9);importedSTL.tris.forEach((tr,i)=>{const c=importedSTL.colors[i];const rgb=c==null?[0.6,0.64,0.7]:hexToRgb01(c);for(let k=0;k<3;k++){const o=(i*3+k)*3;carr[o]=rgb[0];carr[o+1]=rgb[1];carr[o+2]=rgb[2]}});geo.setAttribute('color',new THREE.BufferAttribute(carr,3))}importedMesh=new THREE.Mesh(geo,impHasColors?new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:0.55,metalness:0.05,flatShading:true,side:THREE.DoubleSide}):new THREE.MeshStandardMaterial({color:0x22c5a0,roughness:0.55,metalness:0.05,flatShading:true,side:THREE.DoubleSide}));if(typeof sculptKind!=='undefined'&&sculptKind==='import'){sculptMesh=importedMesh;weldCache=null;refreshSculptUI()}const impW=dispW;importedMesh.position.y=box.min.y;importedMesh.position.x=(importOverlay||!figureChosen)?0:(sceneW/2+impW/2+0.35);scene.add(importedMesh);if(typeof impComputeLocalMatrix==='function'){impComputeLocalMatrix(k);applyImpVisibility()}}catch(e){/* viewport unavailable (2D fallback) — import data + re-export still work */}}
+function showImportedMesh(){if(!importedSTL)return;if(typeof THREE==='undefined'||!scene||!figure.root||!figure.root.traverse)return;try{const box=new THREE.Box3().setFromObject(figure.root),size=new THREE.Vector3();box.getSize(size);const sceneH=size.y||2.9,sceneW=size.x||1,k=sceneH/(((typeof impTrueH==='function')&&impTrueH())||importedSTL.dims.h||1),cx=(importedSTL.min[0]+importedSTL.max[0])/2,cy=(importedSTL.min[1]+importedSTL.max[1])/2,minZ=importedSTL.min[2];importedSTL.view={k:k,cx:cx,cy:cy,minZ:minZ};const pos=new Float32Array(importedSTL.tris.length*9);importedSTL.tris.forEach((tr,i)=>{tr.forEach((v,k2)=>{const o=i*9+k2*3;pos[o]=(v[0]-cx)*k;pos[o+1]=(v[2]-minZ)*k;pos[o+2]=-(v[1]-cy)*k})});let dispW=importedSTL.dims.w*k;if(typeof impOrientP==='function'){const op=impOrientP(k);if(op){impApplyMatrixToPos(pos,op.P);dispW=op.width}}if(importedMesh){scene.remove(importedMesh);importedMesh.geometry.dispose()}const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.computeVertexNormals();const impVC=(importedSTL.vcolors&&importedSTL.vcolors.length===importedSTL.tris.length)?importedSTL.vcolors:null;const impHasColors=!!(impVC||(importedSTL.colors&&importedSTL.colors.some(c=>c!=null)));if(impHasColors){const carr=new Float32Array(importedSTL.tris.length*9);importedSTL.tris.forEach((tr,i)=>{const fc=importedSTL.colors?importedSTL.colors[i]:null;for(let k=0;k<3;k++){const c=impVC?(impVC[i]?impVC[i][k]:null):fc;const rgb=c==null?(fc==null?[0.6,0.64,0.7]:hexToRgb01(fc)):hexToRgb01(c);const o=(i*3+k)*3;carr[o]=rgb[0];carr[o+1]=rgb[1];carr[o+2]=rgb[2]}});geo.setAttribute('color',new THREE.BufferAttribute(carr,3))}importedMesh=new THREE.Mesh(geo,impHasColors?new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:0.55,metalness:0.05,flatShading:true,side:THREE.DoubleSide}):new THREE.MeshStandardMaterial({color:0x22c5a0,roughness:0.55,metalness:0.05,flatShading:true,side:THREE.DoubleSide}));if(typeof sculptKind!=='undefined'&&sculptKind==='import'){sculptMesh=importedMesh;weldCache=null;refreshSculptUI()}const impW=dispW;importedMesh.position.y=box.min.y;importedMesh.position.x=(importOverlay||!figureChosen)?0:(sceneW/2+impW/2+0.35);scene.add(importedMesh);if(typeof impComputeLocalMatrix==='function'){impComputeLocalMatrix(k);applyImpVisibility()}}catch(e){/* viewport unavailable (2D fallback) — import data + re-export still work */}}
 function resetImportSculpt(){if(typeof sculptKind!=='undefined'&&sculptKind==='import'){sculptMesh=null;sculptKind=null;undoStack=[];redoStack=[];weldCache=null}}
 function importFail(msg){const el=document.getElementById('importMeta');if(el)el.textContent=msg;switchTabByName('print')}
-function finishImport(parsed){importedSTL=parsed;setupImportDisplay(parsed);renderImportedMeta();showImportedMesh();dismissStart();switchTabByName('print');fitToImported();if(typeof fbxAnimOnImport==='function')fbxAnimOnImport()}
+function finishImport(parsed){
+  /* Attach per-vertex colors harvested during parsing (GLB COLOR_0 /
+     material colors, PLY vertex colors) when they line up with the
+     imported triangles. 3MF attaches its own in handleImportFile. */
+  try{
+    if(typeof impCap!=='undefined'&&impCap){
+      if(impCap.gltfColors&&impCap.gltfColors.vcolors&&impCap.gltfColors.vcolors.length===parsed.tris.length&&!parsed.vcolors){parsed.vcolors=impCap.gltfColors.vcolors;parsed.colors=impCap.gltfColors.colors;parsed.colorMode=impCap.gltfColors.hasVertex?'per-vertex':'per-face'}
+      else if(impCap.plyVColors&&impCap.plyVColors.length===parsed.tris.length&&!parsed.vcolors){parsed.vcolors=impCap.plyVColors;parsed.colors=impCap.plyVColors.map(t=>avgHexTri(t));parsed.colorMode='per-vertex'}
+    }
+  }catch(e){/* colors are best-effort — geometry import must not fail over them */}
+  importedSTL=parsed;setupImportDisplay(parsed);renderImportedMeta();showImportedMesh();dismissStart();switchTabByName('print');fitToImported();if(typeof fbxAnimOnImport==='function')fbxAnimOnImport()}
 function finalizeImport(rawTris,name,fmtLabel,yUp){
   if(!rawTris||!rawTris.length)throw new Error('no triangles found in that file');
   const tris=rawTris.map(tr=>tr.map(v=>yUp?[v[0],-v[2],v[1]]:[v[0],v[1],v[2]])).filter(tr=>tr.every(v=>v.every(Number.isFinite)));
@@ -1553,9 +1571,54 @@ function trisFromGeometryRaw(g){
   if(idx){for(let i=0;i+2<idx.count;i+=3)out.push([get(idx.getX(i)),get(idx.getX(i+1)),get(idx.getX(i+2))])}else{for(let i=0;i+2<pos.count;i+=3)out.push([get(i),get(i+1),get(i+2)])}
   return out;
 }
+/* Per-vertex color helpers. A vertex-color triple is [c0,c1,c2] of hex
+   ints (or nulls) — one entry per triangle corner, parallel to tris.
+   The per-face color is the average of the non-null corners. */
+function avgHexTri(tri){
+  let r=0,g=0,b=0,n=0;
+  (tri||[]).forEach(c=>{if(c!=null){r+=(c>>16)&255;g+=(c>>8)&255;b+=c&255;n++}});
+  if(!n)return null;
+  return ((Math.round(r/n)<<16)|(Math.round(g/n)<<8)|Math.round(b/n));
+}
+function rgb01ToHex(r,g,b){const cl=v=>Math.max(0,Math.min(255,Math.round((+v||0)*255)));return (cl(r)<<16)|(cl(g)<<8)|cl(b)}
+/* Mirror of trisFromObject3D that also harvests COLOR_0 vertex colors
+   (preferred) or per-mesh material colors from a loader scene, so a
+   GLB's colors survive into the triangle pipeline per-vertex instead
+   of being dropped. Returns null when the scene carries no color. */
+function gltfExtractColors(root){
+  if(!root||!root.traverse)return null;
+  root.updateMatrixWorld(true);
+  const vc=[],fc=[];let any=false,hasVertex=false;
+  root.traverse(o=>{
+    if(!o.isMesh)return;const g=o.geometry;if(!g||!g.attributes||!g.attributes.position)return;
+    const pos=g.attributes.position,idx=g.index,colA=g.attributes.color||null;
+    let matCol=null;const m=Array.isArray(o.material)?o.material[0]:o.material;
+    if(m&&m.color&&(Math.abs(m.color.r-1)>0.01||Math.abs(m.color.g-1)>0.01||Math.abs(m.color.b-1)>0.01))matCol=rgb01ToHex(m.color.r,m.color.g,m.color.b);
+    const push=(i0,i1,i2)=>{
+      const tri=[null,null,null];
+      [i0,i1,i2].forEach((ix,k)=>{
+        if(colA){tri[k]=rgb01ToHex(colA.getX(ix),colA.getY(ix),colA.getZ(ix));hasVertex=true}
+        else if(matCol!=null)tri[k]=matCol;
+      });
+      if(tri.some(c=>c!=null))any=true;
+      vc.push(tri);fc.push(avgHexTri(tri));
+    };
+    if(idx){for(let i=0;i+2<idx.count;i+=3)push(idx.getX(i),idx.getX(i+1),idx.getX(i+2))}else{for(let j=0;j+2<pos.count;j+=3)push(j,j+1,j+2)}
+  });
+  return any?{vcolors:vc,colors:fc,hasVertex:hasVertex}:null;
+}
 function parseOBJText(text){if(typeof THREE==='undefined'||!THREE.OBJLoader)throw new Error('OBJ loader unavailable');const root=new THREE.OBJLoader().parse(text);impCap.root=root;impCap.kind='obj';impCap.mtlLibs=[];const mm=/^mtllib\s+(.+)$/gm;let m2;while((m2=mm.exec(text))!==null)impCap.mtlLibs.push(m2[1].trim());return trisFromObject3D(root)}
-function parsePLYBuffer(buf){if(typeof THREE==='undefined'||!THREE.PLYLoader)throw new Error('PLY loader unavailable');const g=new THREE.PLYLoader().parse(buf);impCap.geo=g;impCap.kind='ply';return trisFromGeometryRaw(g)}
-function parseGLTFBuffer(buf){return new Promise((res,rej)=>{if(typeof THREE==='undefined'||!THREE.GLTFLoader){rej(new Error('glTF loader unavailable'));return}try{new THREE.GLTFLoader().parse(buf,'',g=>{impCap.root=g.scene;impCap.kind='gltf';try{res(trisFromObject3D(g.scene))}catch(e){rej(e)}},err=>rej(err&&err.message?new Error(err.message):new Error('glTF parse failed')))}catch(e){rej(e)}})}
+function parsePLYBuffer(buf){if(typeof THREE==='undefined'||!THREE.PLYLoader)throw new Error('PLY loader unavailable');const g=new THREE.PLYLoader().parse(buf);impCap.geo=g;impCap.kind='ply';impCap.plyVColors=null;
+  /* PLY vertex colors ride along per-corner, in exactly the triangle
+     order trisFromGeometryRaw emits, so they survive the pipeline. */
+  if(g.attributes&&g.attributes.color){
+    const col=g.attributes.color,idx=g.index,out=[];
+    const hc=i=>rgb01ToHex(col.getX(i),col.getY(i),col.getZ(i));
+    if(idx){for(let i=0;i+2<idx.count;i+=3)out.push([hc(idx.getX(i)),hc(idx.getX(i+1)),hc(idx.getX(i+2))])}else{for(let i=0;i+2<col.count;i+=3)out.push([hc(i),hc(i+1),hc(i+2)])}
+    if(out.length)impCap.plyVColors=out;
+  }
+  return trisFromGeometryRaw(g)}
+function parseGLTFBuffer(buf){return new Promise((res,rej)=>{if(typeof THREE==='undefined'||!THREE.GLTFLoader){rej(new Error('glTF loader unavailable'));return}try{new THREE.GLTFLoader().parse(buf,'',g=>{impCap.root=g.scene;impCap.kind='gltf';impCap.gltfColors=null;try{impCap.gltfColors=gltfExtractColors(g.scene)}catch(e2){impCap.gltfColors=null}try{res(trisFromObject3D(g.scene))}catch(e){rej(e)}},err=>rej(err&&err.message?new Error(err.message):new Error('glTF parse failed')))}catch(e){rej(e)}})}
 function parseFBXBuffer(buf){
   if(typeof THREE!=='undefined'&&THREE.FBXLoader){try{const root=new THREE.FBXLoader().parse(buf,'');impCap.root=root;impCap.kind='fbx';impCap.animClipObjs=root.animations||[];impCap.animClips=impCap.animClipObjs.map(c=>({name:c.name||'Unnamed clip',duration:Math.round((c.duration||0)*100)/100}));const tris=trisFromObject3D(root);if(tris.length)return Promise.resolve(tris)}catch(e){/* fall through to ASCII parser */}}
   const head=new TextDecoder().decode(buf.slice(0,64));
@@ -1597,28 +1660,34 @@ async function parse3MFBuffer(buf){
   const applyM=(m,p)=>m?[p[0]*m[0]+p[1]*m[3]+p[2]*m[6]+m[9],p[0]*m[1]+p[1]*m[4]+p[2]*m[7]+m[10],p[0]*m[2]+p[1]*m[5]+p[2]*m[8]+m[11]]:p;
   const mulM=(A,B)=>{if(!A)return B;if(!B)return A;const o=new Array(12);for(let r=0;r<3;r++)for(let c=0;c<3;c++)o[r*3+c]=A[r*3+0]*B[0*3+c]+A[r*3+1]*B[1*3+c]+A[r*3+2]*B[2*3+c];for(let c=0;c<3;c++)o[9+c]=A[9]*B[0*3+c]+A[10]*B[1*3+c]+A[11]*B[2*3+c]+B[9+c];return o};
   const info={colored:0,total:0,vertexColored:0,resourceKinds:[],resourceCount:Object.keys(resources).length};
-  const triColor=(rec,t)=>{
-    const pid=t.pid!=null?t.pid:rec.pid;if(pid==null)return null;
-    const res=resources[pid];if(!res)return null;
+  /* Returns {face, verts}: face is the per-face color (the average for
+     per-vertex triangles, kept for per-face consumers like the Editor);
+     verts is the per-corner triple [c1,c2,c3] so per-vertex colors are
+     PRESERVED through the pipeline — viewport, GLB COLOR_0 export and
+     3MF colorgroup export all use them. A corner with no color of its
+     own inherits the face average so the triple is complete. */
+  const triColors=(rec,t)=>{
+    const pid=t.pid!=null?t.pid:rec.pid;if(pid==null)return {face:null,verts:null};
+    const res=resources[pid];if(!res)return {face:null,verts:null};
     const at=i=>(i==null||i==='')?null:res.colors[+i];
     if(t.p1!=null||t.p2!=null||t.p3!=null){
-      /* per-vertex colors — the app's color system is per-face, so the
-         face takes the average of its three vertex colors */
-      const cs=[at(t.p1),at(t.p2),at(t.p3)];let r=0,g=0,b=0,n=0;
-      cs.forEach(c=>{if(c!=null){r+=(c>>16)&255;g+=(c>>8)&255;b+=c&255;n++}});
-      if(!n)return null;
+      const cs=[at(t.p1),at(t.p2),at(t.p3)];
+      const face=avgHexTri(cs);
+      if(face==null)return {face:null,verts:null};
       info.vertexColored++;
-      return ((Math.round(r/n)<<16)|(Math.round(g/n)<<8)|Math.round(b/n));
+      return {face:face,verts:cs.map(c=>c==null?face:c)};
     }
-    return at(t.pindex!=null?t.pindex:rec.pindex);
+    const face=at(t.pindex!=null?t.pindex:rec.pindex);
+    return {face:face,verts:face==null?null:[face,face,face]};
   };
-  const out=[],outColors=[];const emit=(id,m,depth)=>{const rec=objects[id];if(!rec||depth>8)return;rec.tris.forEach(t=>{if(rec.verts[t.ix[0]]&&rec.verts[t.ix[1]]&&rec.verts[t.ix[2]]){out.push(t.ix.map(i=>applyM(m,rec.verts[i])));outColors.push(triColor(rec,t))}});rec.comps.forEach(c=>emit(c.id,mulM(c.m,m),depth+1))};
+  const out=[],outColors=[],outVColors=[];let anyVerts=false;
+  const emit=(id,m,depth)=>{const rec=objects[id];if(!rec||depth>8)return;rec.tris.forEach(t=>{if(rec.verts[t.ix[0]]&&rec.verts[t.ix[1]]&&rec.verts[t.ix[2]]){out.push(t.ix.map(i=>applyM(m,rec.verts[i])));const tc=triColors(rec,t);outColors.push(tc.face);outVColors.push(tc.verts);if(tc.verts)anyVerts=true}});rec.comps.forEach(c=>emit(c.id,mulM(c.m,m),depth+1))};
   const items=elsByLocal(xml,'item');
   if(items.length)items.forEach(it=>emit(it.getAttribute('objectid'),parse3MFTransform(it.getAttribute('transform')),0));
   else Object.keys(objects).forEach(id=>emit(id,null,0));
   info.total=out.length;info.colored=outColors.filter(c=>c!=null).length;
   info.resourceKinds=Array.from(new Set(Object.values(resources).map(r=>r.kind)));
-  return {tris:out,colors:info.colored?outColors:null,info:info};
+  return {tris:out,colors:info.colored?outColors:null,vcolors:anyVerts?outVColors:null,info:info};
 }
 function parse3MFTransform(s){if(!s)return null;const n=s.trim().split(/\s+/).map(parseFloat);return n.length===12&&n.every(Number.isFinite)?n:null}
 const IMPORT_EXTS=['stl','obj','glb','gltf','ply','3mf','fbx'];
@@ -1637,7 +1706,7 @@ function handleImportFile(file){
       else if(ext==='ply'){finishImport(finalizeImport(parsePLYBuffer(buf),name,'PLY',true))}
       else if(ext==='glb'||ext==='gltf'){const lbl=ext==='glb'?'GLB':'glTF';const cleanFirst=(impCap.missingNames&&impCap.missingNames.length)?sanitizeGLTFBuffer(buf,ext):null;if(cleanFirst){/* external texture files were referenced but not included — load the texture-stripped copy first so the browser never fires doomed fetches for them (the missing names are reported in the UI) */parseGLTFBuffer(cleanFirst).then(tris=>finishImport(finalizeImport(tris,name,lbl,true))).catch(()=>{parseGLTFBuffer(buf).then(tris=>finishImport(finalizeImport(tris,name,lbl,true))).catch(fail)})}else{parseGLTFBuffer(buf).then(tris=>finishImport(finalizeImport(tris,name,lbl,true))).catch(err=>{const clean=sanitizeGLTFBuffer(buf,ext);if(clean){parseGLTFBuffer(clean).then(tris=>finishImport(finalizeImport(tris,name,lbl,true))).catch(fail)}else fail(err)})}}
       else if(ext==='fbx'){parseFBXBuffer(buf).then(tris=>finishImport(finalizeImport(tris,name,'FBX',true))).catch(fail)}
-      else if(ext==='3mf'){parse3MFBuffer(buf).then(r=>{const p=finalizeImport(r.tris,name,'3MF',false);p.colors=r.colors;p.colorInfo=r.info;finishImport(p)}).catch(fail)}
+      else if(ext==='3mf'){parse3MFBuffer(buf).then(r=>{const p=finalizeImport(r.tris,name,'3MF',false);p.colors=r.colors;p.vcolors=r.vcolors;p.colorInfo=r.info;p.colorMode=(r.vcolors&&r.info&&r.info.vertexColored>0)?'per-vertex':(r.colors?'per-face':null);finishImport(p)}).catch(fail)}
     }catch(err){fail(err)}
   };
   if(file.arrayBuffer){file.arrayBuffer().then(done).catch(()=>{const r=new FileReader();r.onload=()=>done(r.result);r.readAsArrayBuffer(file)})}else{const r=new FileReader();r.onload=()=>done(r.result);r.readAsArrayBuffer(file)}
@@ -1737,6 +1806,63 @@ async function mfBytesC(groups){
   const blob=await zip.generateAsync({type:'blob'});
   return new Uint8Array(await blob.arrayBuffer());
 }
+/* ---------- Per-vertex color export ----------
+   GLB: one primitive with a COLOR_0 float attribute, so every corner
+   keeps its own color. 3MF: a <m:colorgroup> resource (materials &
+   properties extension) with triangles referencing it per-vertex via
+   pid + p1/p2/p3 — the same form the 3MF importer reads back, so a
+   per-vertex model round-trips. Formats without color (STL/OBJ) fall
+   back to plain geometry; there is no per-face averaging anywhere in
+   this path. */
+function glbBytesV(tris,vcolors,faceColors){
+  const n=tris.length*3,pos=new Float32Array(n*3),nor=new Float32Array(n*3),col=new Float32Array(n*3);
+  tris.forEach((tr,i)=>{const nrm=triN(tr[0],tr[1],tr[2]);tr.forEach((v,k)=>{const o=(i*3+k)*3;pos[o]=v[0];pos[o+1]=v[2];pos[o+2]=-v[1];nor[o]=nrm[0];nor[o+1]=nrm[2];nor[o+2]=-nrm[1];
+    const c=(vcolors&&vcolors[i])?vcolors[i][k]:(faceColors?faceColors[i]:null);
+    const rgb=c==null?[0.6,0.64,0.7]:hexToRgb01(c);col[o]=rgb[0];col[o+1]=rgb[1];col[o+2]=rgb[2]})});
+  let mnx=1e30,mny=1e30,mnz=1e30,mxx=-1e30,mxy=-1e30,mxz=-1e30;for(let i=0;i<pos.length;i+=3){mnx=Math.min(mnx,pos[i]);mny=Math.min(mny,pos[i+1]);mnz=Math.min(mnz,pos[i+2]);mxx=Math.max(mxx,pos[i]);mxy=Math.max(mxy,pos[i+1]);mxz=Math.max(mxz,pos[i+2])}
+  const chunks=[],views=[],accs=[];let binLen=0;
+  const pushArr=(arr,type)=>{while(binLen%4){chunks.push(new Uint8Array([0]));binLen++}const bv=views.length;views.push({buffer:0,byteOffset:binLen,byteLength:arr.byteLength,target:34962});chunks.push(new Uint8Array(arr.buffer,arr.byteOffset,arr.byteLength));binLen+=arr.byteLength;const ai=accs.length;const a={bufferView:bv,componentType:5126,count:arr.length/3,type:type};accs.push(a);return ai};
+  const pa=pushArr(pos,'VEC3');accs[pa].min=[mnx,mny,mnz];accs[pa].max=[mxx,mxy,mxz];
+  const na=pushArr(nor,'VEC3');const ca=pushArr(col,'VEC3');
+  const json={asset:{version:'2.0',generator:'SkellerSheller'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:'SkellerSheller'}],meshes:[{primitives:[{attributes:{POSITION:pa,NORMAL:na,COLOR_0:ca},mode:4,material:0}]}],buffers:[{byteLength:binLen}],bufferViews:views,accessors:accs,materials:[{pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metalness:0.05,roughness:0.6}}]};
+  let js=JSON.stringify(json);while(js.length%4)js+=' ';
+  const jsBytes=new TextEncoder().encode(js);
+  const total=12+8+jsBytes.length+8+binLen;
+  const buf=new ArrayBuffer(total),dv=new DataView(buf);let o=0;
+  dv.setUint32(o,0x46546C67,true);dv.setUint32(o+4,2,true);dv.setUint32(o+8,total,true);o+=12;
+  dv.setUint32(o,jsBytes.length,true);dv.setUint32(o+4,0x4E4F534A,true);o+=8;new Uint8Array(buf).set(jsBytes,o);o+=jsBytes.length;
+  dv.setUint32(o,binLen,true);dv.setUint32(o+4,0x004E4942,true);o+=8;
+  chunks.forEach(c=>{new Uint8Array(buf).set(c,o);o+=c.length});
+  return new Uint8Array(buf);
+}
+async function mfBytesV(tris,vcolors,faceColors){
+  if(typeof JSZip==='undefined')throw new Error('3MF writer unavailable (JSZip not loaded)');
+  const map=new Map(),verts=[];
+  const key=v=>Math.round(v[0]*1e4)+','+Math.round(v[1]*1e4)+','+Math.round(v[2]*1e4);
+  const cmap=new Map(),cols=[];
+  const cIdx=c=>{let u=cmap.get(c);if(u===undefined){u=cols.length;cmap.set(c,u);cols.push(c)}return u};
+  const faces=[];
+  tris.forEach((tr,i)=>{
+    const f=tr.map(v=>{const k=key(v);let u=map.get(k);if(u===undefined){u=verts.length;map.set(k,u);verts.push(v)}return u});
+    const fc=faceColors?faceColors[i]:null;
+    const cc=[0,1,2].map(k=>{const c=(vcolors&&vcolors[i])?vcolors[i][k]:fc;return c==null?fc:c});
+    faces.push({f:f,cc:(cc[0]==null&&cc[1]==null&&cc[2]==null)?null:cc.map(c=>cIdx(c==null?cc.find(x=>x!=null):c))});
+  });
+  const vs=verts.map(v=>`<vertex x="${v[0].toFixed(4)}" y="${v[1].toFixed(4)}" z="${v[2].toFixed(4)}"/>`).join('');
+  const fs=faces.map(x=>x.cc?`<triangle v1="${x.f[0]}" v2="${x.f[1]}" v3="${x.f[2]}" pid="2" p1="${x.cc[0]}" p2="${x.cc[1]}" p3="${x.cc[2]}"/>`:`<triangle v1="${x.f[0]}" v2="${x.f[1]}" v3="${x.f[2]}"/>`).join('');
+  const cg=cols.map(c=>`<m:color color="#${c.toString(16).padStart(6,'0').toUpperCase()}FF"/>`).join('');
+  const model=`<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02"><resources><object id="1" type="model"><mesh><vertices>${vs}</vertices><triangles>${fs}</triangles></mesh></object><m:colorgroup id="2">${cg}</m:colorgroup></resources><build><item objectid="1"/></build></model>`;
+  const types=`<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`;
+  const rels=`<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`;
+  const zip=new JSZip();zip.file('[Content_Types].xml',types);zip.folder('_rels').file('.rels',rels);zip.folder('3D').file('3dmodel.model',model);
+  const blob=await zip.generateAsync({type:'blob'});
+  return new Uint8Array(await blob.arrayBuffer());
+}
+async function serializeVertexColored(tris,vcolors,faceColors,fmt,name){
+  if(fmt==='glb')return{bytes:glbBytesV(tris,vcolors,faceColors),ext:'glb',type:'model/gltf-binary'};
+  if(fmt==='3mf')return{bytes:await mfBytesV(tris,vcolors,faceColors),ext:'3mf',type:'application/vnd.ms-package.3dmanufacturing-3dmodel+xml'};
+  return serializeTris(tris,fmt,name);
+}
 // groups: [{tris, color}] — color is a hex int or null (default material)
 async function serializeColored(groups,fmt,name){
   const clean=groups.filter(g=>g.tris&&g.tris.length);
@@ -1767,7 +1893,8 @@ async function downloadModel(kind,forceFmt){
   else if(kind==='skeleton'){tris=skeletonTris();base=`skellersheller-skeleton-${currentScale}mm`;note=' Skeleton only — joint balls at the ⌀ set in the Joints tab, joined by bone rods, plus skull & pelvis cores. No outer shell.'}
   else if(kind==='shell'){tris=prepTris(kind,shellTris());base=`skellersheller-shell-${currentScale}mm`;note=' Shell only — outer figure volumes with socket collars; bores = ball + 2× clearance. No skeleton inside.'}
   else if(kind==='imported'){tris=prepTris(kind,importedTris());const b=(importedSTL.name||'model').replace(/\.(stl|obj|glb|gltf|ply|3mf|fbx)$/i,'').replace(/[^\w-]+/g,'-').replace(/^-+|-+$/g,'')||'model';base=`${b}-scaled-${currentScale}mm`;note=` Imported model re-export — centred, grounded, scaled to ${currentScale} mm tall from ${importedSTL.dims.h.toFixed(1)} mm.`;
-    if(importedSTL.colors&&importedSTL.colors.some(c=>c!=null)&&(fmt==='glb'||fmt==='3mf')){try{const sc2=await serializeColored(groupsFromColors(tris,importedSTL.colors),fmt,base);saveBytes(base+'.'+sc2.ext,sc2.bytes,sc2.type);if(meta)meta.innerHTML=`<b style="color:var(--ink)">${base}.${sc2.ext}</b> — ${tris.length.toLocaleString()} triangles · ${(sc2.bytes.length/1024).toFixed(0)} KB · editor region colors included.`;return}catch(err){/* fall through to plain export */}}
+    if(importedSTL.vcolors&&importedSTL.vcolors.length===tris.length&&importedSTL.colorMode==='per-vertex'&&(fmt==='glb'||fmt==='3mf')){try{const sv=await serializeVertexColored(tris,importedSTL.vcolors,importedSTL.colors,fmt,base);saveBytes(base+'.'+sv.ext,sv.bytes,sv.type);if(meta)meta.innerHTML=`<b style="color:var(--ink)">${base}.${sv.ext}</b> — ${tris.length.toLocaleString()} triangles · ${(sv.bytes.length/1024).toFixed(0)} KB · per-vertex colors preserved (${fmt==='glb'?'GLB COLOR_0':'3MF color group, per-vertex'}).`;return}catch(err){/* fall through to per-face export */}}
+    if(importedSTL.colors&&importedSTL.colors.some(c=>c!=null)&&(fmt==='glb'||fmt==='3mf')){try{const sc2=await serializeColored(groupsFromColors(tris,importedSTL.colors),fmt,base);saveBytes(base+'.'+sc2.ext,sc2.bytes,sc2.type);if(meta)meta.innerHTML=`<b style="color:var(--ink)">${base}.${sc2.ext}</b> — ${tris.length.toLocaleString()} triangles · ${(sc2.bytes.length/1024).toFixed(0)} KB · per-face colors included.`;return}catch(err){/* fall through to plain export */}}
   }
   else{tris=prepTris('assembled',assembledTris());base=`skellersheller-figure-${currentScale}mm`;note=' Current pose & proportions baked in (skeleton + shell combined).'}
   try{const s=await downloadTrisAs(tris,base,fmt);if(meta)meta.innerHTML=`<b style="color:var(--ink)">${base}.${s.ext}</b> — ${tris.length.toLocaleString()} triangles · ${(s.bytes.length/1024).toFixed(0)} KB · ${currentScale} mm · ${fmt.toUpperCase()}, Z-up.`+note}
@@ -1799,7 +1926,7 @@ function ensureSculptTarget(){
 }
 function refreshSculptUI(){if(!sculptMesh)return;const n=sculptMesh.geometry.attributes.position.count,tris=Math.round(n/3);const el=document.getElementById('sculptTarget');if(el)el.textContent=(sculptKind==='import'?'Imported model':'Figure shell')+' · '+tris.toLocaleString()+' tris';const ms=document.getElementById('meshStats');if(ms)ms.textContent=tris.toLocaleString()+' tris · '+n.toLocaleString()+' verts';const pc=document.getElementById('polyCount');if(pc)pc.textContent=tris.toLocaleString()}
 function finalizeGeom(){if(!sculptMesh)return;const g=sculptMesh.geometry;g.computeVertexNormals();g.computeBoundingSphere();weldCache=null;if(sculptKind==='import')syncImport();refreshSculptUI()}
-function syncImport(){if(sculptKind!=='import'||!importedSTL||!importedSTL.view||!sculptMesh)return;const v=importedSTL.view,P=sculptMesh.geometry.attributes.position.array,tris=[];for(let i=0;i+8<P.length;i+=9){const tr=[];for(let k=0;k<3;k++){const lx=P[i+k*3],ly=P[i+k*3+1],lz=P[i+k*3+2];tr.push([lx/v.k+v.cx,-lz/v.k+v.cy,ly/v.k+v.minZ])}tris.push(tr)}importedSTL.tris=tris}
+function syncImport(){if(sculptKind!=='import'||!importedSTL||!importedSTL.view||!sculptMesh)return;const v=importedSTL.view,P=sculptMesh.geometry.attributes.position.array,tris=[];for(let i=0;i+8<P.length;i+=9){const tr=[];for(let k=0;k<3;k++){const lx=P[i+k*3],ly=P[i+k*3+1],lz=P[i+k*3+2];tr.push([lx/v.k+v.cx,-lz/v.k+v.cy,ly/v.k+v.minZ])}tris.push(tr)}importedSTL.tris=tris;if(importedSTL.vcolors&&importedSTL.vcolors.length!==tris.length)importedSTL.vcolors=null/* topology changed under sculpting — per-vertex alignment is lost, per-face colors remain */}
 function pushUndo(){if(!sculptMesh)return;undoStack.push(sculptMesh.geometry.attributes.position.array.slice());if(undoStack.length>25)undoStack.shift();redoStack.length=0}
 function restorePositions(arr){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(arr),3));geo.computeVertexNormals();geo.computeBoundingSphere();sculptMesh.geometry.dispose();sculptMesh.geometry=geo;weldCache=null;if(sculptKind==='import')syncImport();refreshSculptUI()}
 function undoSculpt(){if(!sculptMesh||!undoStack.length)return;redoStack.push(sculptMesh.geometry.attributes.position.array.slice());restorePositions(undoStack.pop())}
@@ -2557,7 +2684,7 @@ function edSmartSplitParts(tris,colors){
   return {parts:parts,method:method,pegs:pegCount};
 }
 // ---------- Editor UI state ----------
-let ed={active:false,tris:null,colors:null,srcName:'',srcKind:null,selTris:[],undoStack:[],angle:35,mesh:null,view:null,pieces:[],keyOn:false,keyDia:14,keyTris:[],draw:false,curvePts:[],curveBasis:null,curveGroup:null,hingeAxis:'z',hingePos:0.5,stale:true,downPos:null,figVis:true};
+let ed={active:false,tris:null,colors:null,vcolors:null,srcName:'',srcKind:null,selTris:[],undoStack:[],angle:35,mesh:null,view:null,pieces:[],keyOn:false,keyDia:14,keyTris:[],draw:false,curvePts:[],curveBasis:null,curveGroup:null,hingeAxis:'z',hingePos:0.5,stale:true,downPos:null,figVis:true};
 const ED_BASE=0x9fb2c8,ED_ACCENT=0xff5a1f;
 function edMeta(msg){const el=document.getElementById('edMeta');if(el)el.textContent=msg}
 function edCapture(manual){
@@ -2565,6 +2692,8 @@ function edCapture(manual){
   ed.tris=s.tris;ed.srcName=s.name;ed.srcKind=importedSTL?'import':'figure';
   ed.colors=new Array(s.tris.length).fill(null);
   if(ed.srcKind==='import'&&importedSTL.colors&&importedSTL.colors.length===s.tris.length)ed.colors=importedSTL.colors.slice();
+  ed.vcolors=null;
+  if(ed.srcKind==='import'&&importedSTL.vcolors&&importedSTL.vcolors.length===s.tris.length)ed.vcolors=importedSTL.vcolors.map(t=>t?t.slice():null);
   ed.selTris=[];ed.undoStack=[];ed.stale=false;ed.curvePts=[];ed.curveBasis=null;
   edUpdateKeychain(false);edBuildPreview();edRenderRegions();edRenderSource();edUpdateDims();
   if(manual)edMeta('Working copy reloaded from '+(s.name||'model')+'.');
@@ -2572,6 +2701,10 @@ function edCapture(manual){
 function edRenderSource(){const el=document.getElementById('edSource');if(el)el.textContent=(ed.srcName||'—')+(ed.tris?' · '+ed.tris.length.toLocaleString()+' tris':'')}
 function edAllTris(){return ed.keyOn&&ed.keyTris.length?ed.tris.concat(ed.keyTris):ed.tris}
 function edAllColors(){const c=ed.colors?ed.colors.slice():[];if(ed.keyOn)for(let i=0;i<ed.keyTris.length;i++)c.push(ED_ACCENT);return c}
+/* Per-vertex colors for export, or null when they no longer line up
+   with the working copy (topology edits, keychain loop) — callers then
+   fall back to the per-face colors, and the UI says which happened. */
+function edAllVColors(){if(!ed.vcolors||ed.keyOn)return null;return ed.vcolors.length===(ed.tris?ed.tris.length:-1)?ed.vcolors:null}
 function edBuildPreview(){
   if(!ed.tris||typeof THREE==='undefined'||typeof scene==='undefined'||!scene)return;
   if(ed.mesh){scene.remove(ed.mesh);ed.mesh.geometry.dispose();ed.mesh=null}
@@ -2600,12 +2733,17 @@ function edRefreshColors(){
   const base=hexToRgb01(ED_BASE);
   for(let i=0;i<cols.length;i++){
     let c=cols[i]==null?base:rgb(cols[i]);
-    if(sel.has(i))c=[c[0]+(1-c[0])*0.45,c[1]+(0.72-c[1])*0.55,c[2]+(0.05-c[2])*0.4];
-    for(let k=0;k<3;k++){const o=(i*3+k)*3;attr.array[o]=c[0];attr.array[o+1]=c[1];attr.array[o+2]=c[2]}
+    const tint=sel.has(i);
+    for(let k=0;k<3;k++){
+      let cc=(ed.vcolors&&ed.vcolors[i]&&ed.vcolors[i][k]!=null)?rgb(ed.vcolors[i][k]):c;
+      if(tint)cc=[cc[0]+(1-cc[0])*0.45,cc[1]+(0.72-cc[1])*0.55,cc[2]+(0.05-cc[2])*0.4];
+      const o=(i*3+k)*3;attr.array[o]=cc[0];attr.array[o+1]=cc[1];attr.array[o+2]=cc[2];
+    }
   }
   attr.needsUpdate=true;
 }
-function edSyncImportColors(){if(ed.srcKind==='import'&&importedSTL&&ed.colors)importedSTL.colors=ed.colors.slice()}
+function edSyncImportColors(){if(ed.srcKind==='import'&&importedSTL&&ed.colors){importedSTL.colors=ed.colors.slice();if(ed.vcolors&&ed.vcolors.length===ed.colors.length)importedSTL.vcolors=ed.vcolors.map(t=>t?t.slice():null)}}
+function edPushUndo(){ed.undoStack.push({c:ed.colors?ed.colors.slice():[],v:ed.vcolors?ed.vcolors.map(t=>t?t.slice():null):null});if(ed.undoStack.length>25)ed.undoStack.shift()}
 function edRenderRegions(){
   const el=document.getElementById('edRegions');if(!el)return;el.innerHTML='';
   if(!ed.colors){el.innerHTML='<div style="font-size:12px;color:var(--muted)">No working copy yet.</div>';return}
@@ -2625,13 +2763,13 @@ function edAngleParam(v){ed.angle=+v;const el=document.getElementById('v-edangle
 function edApplyColor(){
   if(!ed.tris||!ed.selTris.length){edSelInfo('Click the model first to select a region.');return}
   const hex=parseInt((document.getElementById('edColor').value||'#2f6fde').slice(1),16);
-  ed.undoStack.push(ed.colors.slice());if(ed.undoStack.length>25)ed.undoStack.shift();
-  ed.selTris.forEach(i=>{if(i<ed.colors.length)ed.colors[i]=hex});
+  edPushUndo();
+  ed.selTris.forEach(i=>{if(i<ed.colors.length){ed.colors[i]=hex;if(ed.vcolors&&ed.vcolors[i])ed.vcolors[i]=[hex,hex,hex]}});
   edSyncImportColors();edRefreshColors();edRenderRegions();
-  edSelInfo(ed.selTris.length.toLocaleString()+' tris recolored #'+hex.toString(16).padStart(6,'0').toUpperCase()+'.');
+  edSelInfo(ed.selTris.length.toLocaleString()+' tris recolored #'+hex.toString(16).padStart(6,'0').toUpperCase()+' (recolored faces are uniform per-face; untouched faces keep their per-vertex colors).');
 }
-function edUndoColor(){if(!ed.undoStack.length)return;ed.colors=ed.undoStack.pop();edSyncImportColors();edRefreshColors();edRenderRegions();edSelInfo('Color change undone.')}
-function edClearColors(){if(!ed.colors)return;ed.undoStack.push(ed.colors.slice());ed.colors=ed.colors.map(()=>null);edSyncImportColors();edRefreshColors();edRenderRegions();edSelInfo('All region colors cleared.')}
+function edUndoColor(){if(!ed.undoStack.length)return;const u=ed.undoStack.pop();if(Array.isArray(u)){ed.colors=u}else{ed.colors=u.c;ed.vcolors=u.v}edSyncImportColors();edRefreshColors();edRenderRegions();edSelInfo('Color change undone.')}
+function edClearColors(){if(!ed.colors)return;edPushUndo();ed.colors=ed.colors.map(()=>null);ed.vcolors=null;edSyncImportColors();edRefreshColors();edRenderRegions();edSelInfo('All region colors cleared.')}
 function edHingeSetAxis(btn,axis){ed.hingeAxis=axis;document.querySelectorAll('#edHingeAxisSeg button').forEach(b=>b.classList.toggle('on',b===btn))}
 function edHingeSetPos(v){ed.hingePos=v/100;document.getElementById('v-edhingepos').textContent=v+'%'}
 function edPushPieces(newPieces){newPieces.forEach(p=>ed.pieces.push(p));edRenderPieces()}
@@ -2726,7 +2864,15 @@ function edKeyDiaParam(v){ed.keyDia=+v;const el=document.getElementById('v-edkey
 async function edDownloadModel(){
   if(!ed.tris)return;
   const base='skellersheller-'+(sanitizeName(ed.srcName)||'model')+'-edited';
-  try{const s=await downloadColoredAs(edAllTris(),edAllColors(),base,exportFmt);edMeta(base+'.'+s.ext+' — '+(edAllTris().length.toLocaleString())+' triangles · '+(s.bytes.length/1024).toFixed(0)+' KB · '+exportFmt.toUpperCase()+(exportFmt==='glb'||exportFmt==='3mf'?' with region colors.':'. STL/OBJ carry geometry only — colors need 3MF or GLB.'))}
+  try{
+    const vc=edAllVColors();
+    if(vc&&(exportFmt==='glb'||exportFmt==='3mf')){
+      const s=await serializeVertexColored(edAllTris(),vc,edAllColors(),exportFmt,base);saveBytes(base+'.'+s.ext,s.bytes,s.type);
+      edMeta(base+'.'+s.ext+' — '+edAllTris().length.toLocaleString()+' triangles · '+(s.bytes.length/1024).toFixed(0)+' KB · '+exportFmt.toUpperCase()+' with per-vertex colors preserved ('+(exportFmt==='glb'?'COLOR_0':'3MF color group')+').');
+      return;
+    }
+    const s=await downloadColoredAs(edAllTris(),edAllColors(),base,exportFmt);edMeta(base+'.'+s.ext+' — '+(edAllTris().length.toLocaleString())+' triangles · '+(s.bytes.length/1024).toFixed(0)+' KB · '+exportFmt.toUpperCase()+(exportFmt==='glb'||exportFmt==='3mf'?' with per-face region colors.':'. STL/OBJ carry geometry only — colors need 3MF or GLB.'))
+  }
   catch(err){edMeta('Export failed: '+(err&&err.message?err.message:err))}
 }
 function edSceneToExport(pt){
@@ -2851,7 +2997,7 @@ function collectProject(){
   const props={head:propInputs[0]?+propInputs[0].value:100,shoulder:propInputs[1]?+propInputs[1].value:100,bulk:propInputs[2]?+propInputs[2].value:100};
   const paint={};['body','accent','skin'].forEach(r=>{try{paint[r]=mats[r]&&mats[r].color&&mats[r].color.getHex?mats[r].color.getHex():palettes[r][0]}catch(e){paint[r]=palettes[r][0]}});
   const p={app:'skellersheller-project',version:1,saved:new Date().toISOString(),template:currentTemplate,scale:currentScale,exportFmt:exportFmt,boslGlobal:{...boslGlobal},joints:joints.map(j=>({id:j.id,type:j.type,ball:j.ball,clear:j.clear,fric:j.fric,b:j.b?JSON.parse(JSON.stringify(j.b)):null})),selected:selectedJoint.id,pose:pose,props:props,paint:paint,figureChosen:figureChosen,
-    imported:importedSTL?{name:importedSTL.name,fmtLabel:importedSTL.fmtLabel||importedSTL.format,tris:importedSTL.tris,colors:importedSTL.colors||null}:null,
+    imported:importedSTL?{name:importedSTL.name,fmtLabel:importedSTL.fmtLabel||importedSTL.format,tris:importedSTL.tris,colors:importedSTL.colors||null,vcolors:importedSTL.vcolors||null,colorMode:importedSTL.colorMode||null}:null,
     sculpt:(typeof sculptMesh!=='undefined'&&sculptMesh)?{kind:sculptKind,positions:Array.from(sculptMesh.geometry.attributes.position.array)}:null};
   return p;
 }
@@ -2868,7 +3014,7 @@ function applyProject(p){
   if(p.pose)Object.entries(p.pose).forEach(([k,r])=>{const g=figure[k];if(g&&g.rotation)g.rotation.set(r.x||0,r.y||0,r.z||0)});
   if(p.paint)Object.entries(p.paint).forEach(([r,hex])=>{try{if(mats[r]&&mats[r].color&&mats[r].color.setHex)mats[r].color.setHex(hex)}catch(e){}const wEl=document.querySelector(`.swatches[data-region="${r}"]`);if(wEl){const idx=palettes[r].indexOf(hex);wEl.querySelectorAll('.swatch').forEach((s,i)=>s.classList.toggle('on',i===idx))}});
   if(p.exportFmt){exportFmt=p.exportFmt;document.querySelectorAll('#fmtSeg button').forEach(b=>b.classList.toggle('on',b.textContent.toLowerCase()===exportFmt))}
-  if(p.imported&&p.imported.tris&&p.imported.tris.length){try{resetImpCap('restored',p.imported.name||'model');finishImport(finalizeImport(p.imported.tris,p.imported.name||'model',p.imported.fmtLabel||'STL',false));if(p.imported.colors&&importedSTL)importedSTL.colors=p.imported.colors;if(typeof ed!=='undefined')ed.stale=true}catch(e){projMeta('Project loaded — import in it could not be restored.')}}else if(p.imported&&p.imported.name){const im=document.getElementById('importMeta');if(im)im.textContent='Project references '+p.imported.name+' — re-import it to edit.'}
+  if(p.imported&&p.imported.tris&&p.imported.tris.length){try{resetImpCap('restored',p.imported.name||'model');finishImport(finalizeImport(p.imported.tris,p.imported.name||'model',p.imported.fmtLabel||'STL',false));if(p.imported.colors&&importedSTL)importedSTL.colors=p.imported.colors;if(p.imported.vcolors&&importedSTL&&p.imported.vcolors.length===importedSTL.tris.length){importedSTL.vcolors=p.imported.vcolors;importedSTL.colorMode=p.imported.colorMode||'per-vertex';if(typeof showImportedMesh==='function')showImportedMesh();if(typeof updateImpStatusUI==='function')updateImpStatusUI()}if(typeof ed!=='undefined')ed.stale=true}catch(e){projMeta('Project loaded — import in it could not be restored.')}}else if(p.imported&&p.imported.name){const im=document.getElementById('importMeta');if(im)im.textContent='Project references '+p.imported.name+' — re-import it to edit.'}
   if(p.sculpt&&p.sculpt.positions&&p.sculpt.positions.length){if(ensureSculptTarget())restorePositions(p.sculpt.positions)}
   const sj=joints.find(x=>x.id===p.selected)||joints[0];selectJoint(sj);
   cut.pieces=null;
@@ -3797,7 +3943,7 @@ function primBool(op){
 /* =====================================================================
    UV EDITOR + MATERIALS + TEXTURES
    ===================================================================== */
-var uv={data:null,proj:null,islands:[],selIsland:-1,seams:new Set(),weldUV:null,drag:null};
+var uv={data:null,proj:null,islands:[],selIsland:-1,seams:new Set(),weldUV:null,drag:null,faceVerts:null,overlap:null};
 function uvSoupTris(){return trisFromGeometry(sculptMesh.geometry)}
 function uvProject(kind){
   if(!ensureSculptTarget()){statusSel('No edit target for UVs');return}
@@ -3821,12 +3967,13 @@ function uvProject(kind){
   uv.data=out;uv.proj=kind;
   uv.islands=edComponents(tris);
   // per-welded-vertex UV (first corner wins) for seam drawing
-  var w=toIndexed(1e-5);uv.weldUV=new Float32Array(w.v.length/3*2);
+  var w=toIndexed(1e-5);uv.faceVerts=w.idx;uv.weldUV=new Float32Array(w.v.length/3*2);
   var seen=new Uint8Array(w.v.length/3);
   for(var c=0;c<w.idx.length;c++){var uu=w.idx[c];if(!seen[uu]){seen[uu]=1;uv.weldUV[uu*2]=out[c*2];uv.weldUV[uu*2+1]=out[c*2+1]}}
   uvApplyToGeometry();uvDraw();
   var info=$('uvInfo');if(info)info.textContent=kind+' projection: '+tris.length.toLocaleString()+' tris · '+uv.islands.length+' island(s). Click an island to select it, drag to move it.';
   statusSel('UVs: '+kind+' projection applied');
+  uvCheckOverlaps();
 }
 function uvApplyToGeometry(){
   if(!uv.data||!sculptMesh)return;
@@ -3854,6 +4001,15 @@ function uvDraw(){
     ctx.beginPath();
     for(var k=0;k<3;k++){var u=uv.data[(f*3+k)*2],v=uv.data[(f*3+k)*2+1];var x=u*W,y=(1-v)*H;if(k===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}
     ctx.closePath();ctx.stroke();
+  }
+  // overlapping triangles filled red (self-overlap inside an island)
+  if(uv.overlap&&uv.overlap.faces&&uv.overlap.faces.size){
+    ctx.fillStyle='rgba(255,71,87,0.38)';
+    uv.overlap.faces.forEach(function(f){
+      ctx.beginPath();
+      for(var k=0;k<3;k++){var u=uv.data[(f*3+k)*2],v=uv.data[(f*3+k)*2+1];var x=u*W,y=(1-v)*H;if(k===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}
+      ctx.closePath();ctx.fill();
+    });
   }
   // seams in red
   if(uv.seams.size&&uv.weldUV){
@@ -3977,7 +4133,7 @@ function uvSeamUnwrap(){
       for(var k=0;k<3;k++){var p=uv2.get(t[k]),o=(f*3+k)*2;out[o]=p?p[0]:0;out[o+1]=p?p[1]:0}
     });
   });
-  uv.data=out;uv.proj='seam';uv.islands=islands;uv.selIsland=-1;
+  uv.data=out;uv.proj='seam';uv.islands=islands;uv.selIsland=-1;uv.faceVerts=idx;
   uv.weldUV=new Float32Array(v.length/3*2);var seen=new Uint8Array(v.length/3);
   for(var c=0;c<idx.length;c++){var uu=idx[c];if(!seen[uu]){seen[uu]=1;uv.weldUV[uu*2]=out[c*2];uv.weldUV[uu*2+1]=out[c*2+1]}}
   /* normalise into 0..1, then shelf-pack the islands */
@@ -3990,6 +4146,137 @@ function uvSeamUnwrap(){
   var info=$('uvInfo');if(info)info.textContent='Seam unwrap: '+islands.length+' island(s) from '+uv.seams.size+' seam edge(s) — unfolded with true edge lengths, then packed. Click an island to select it, drag to move it.';
   uvSeamInfo('Last unwrap: '+islands.length+' island(s), '+uv.seams.size+' seam edge(s) used. Seams marked: '+uv.seams.size+'.');
   statusSel('Seam unwrap: '+islands.length+' island(s) unfolded and packed');
+  uvCheckOverlaps();
+}
+/* ---------- UV overlap detection + "add more seams" assist ----------
+   A curved island unfolded with true edge lengths can fold over
+   itself in 2D. Detection: within each island, triangle pairs that do
+   not share a welded vertex are tested for positive-area overlap
+   (Sutherland–Hodgman clip of one triangle against the other). A
+   spatial hash keeps it fast on big islands. Overlapping triangles
+   are filled red in the UV view and counted in a plain warning.
+   The assist seams around the face involved in the most overlaps —
+   isolating it as its own island — then re-unwraps, repeating until
+   the overlap is gone or it stops improving. */
+function uvClipArea(subject,clip){
+  var area2=(clip[2]-clip[0])*(clip[5]-clip[1])-(clip[4]-clip[0])*(clip[3]-clip[1]);
+  var sgn=area2<0?-1:1;
+  var poly=[[subject[0],subject[1]],[subject[2],subject[3]],[subject[4],subject[5]]];
+  for(var e=0;e<3;e++){
+    var ax=clip[e*2],ay=clip[e*2+1],bx=clip[((e+1)%3)*2],by=clip[((e+1)%3)*2+1];
+    var ex=bx-ax,ey=by-ay;
+    /* signed distance-like value: edge × (p − a), positive on the
+       interior side once the clip winding (sgn) is accounted for */
+    var cross=function(p){return sgn*(ex*(p[1]-ay)-ey*(p[0]-ax))};
+    var inside=function(p){return cross(p)>=-1e-15};
+    var out=[];
+    for(var i=0;i<poly.length;i++){
+      var cur=poly[i],nxt=poly[(i+1)%poly.length],ci=inside(cur),ni=inside(nxt);
+      if(ci)out.push(cur);
+      if(ci!==ni){var dc=cross(cur),dn=cross(nxt),t=dc/((dc-dn)||1e-30);out.push([cur[0]+(nxt[0]-cur[0])*t,cur[1]+(nxt[1]-cur[1])*t])}
+    }
+    poly=out;if(!poly.length)break;
+  }
+  var a=0;for(var j=0;j<poly.length;j++){var p=poly[j],q=poly[(j+1)%poly.length];a+=p[0]*q[1]-q[0]*p[1]}
+  return Math.abs(a)/2;
+}
+function uvDetectOverlaps(){
+  var res={pairs:0,faces:new Set(),islands:new Set(),pairFaces:[]};
+  if(!uv.data||!uv.islands||!uv.islands.length)return res;
+  var D=uv.data;
+  var tri=function(f){return [D[(f*3)*2],D[(f*3)*2+1],D[(f*3+1)*2],D[(f*3+1)*2+1],D[(f*3+2)*2],D[(f*3+2)*2+1]]};
+  var tArea=function(t){return Math.abs((t[2]-t[0])*(t[5]-t[1])-(t[4]-t[0])*(t[3]-t[1]))/2};
+  var shareVert=function(f,g){
+    if(!uv.faceVerts)return false;
+    for(var a=0;a<3;a++)for(var b=0;b<3;b++)if(uv.faceVerts[f*3+a]===uv.faceVerts[g*3+b])return true;
+    return false;
+  };
+  uv.islands.forEach(function(faces,ii){
+    if(!faces||faces.length<2)return;
+    var mnx=1e30,mny=1e30,mxx=-1e30,mxy=-1e30;
+    faces.forEach(function(f){var t=tri(f);for(var k=0;k<3;k++){mnx=Math.min(mnx,t[k*2]);mxx=Math.max(mxx,t[k*2]);mny=Math.min(mny,t[k*2+1]);mxy=Math.max(mxy,t[k*2+1])}});
+    var cell=Math.max((mxx-mnx),(mxy-mny))/Math.max(4,Math.ceil(Math.sqrt(faces.length)))||0.02;
+    var grid=new Map();
+    var gk=function(cx,cy){return cx+','+cy};
+    faces.forEach(function(f){
+      var t=tri(f);
+      var x0=Math.floor((Math.min(t[0],t[2],t[4])-mnx)/cell),x1=Math.floor((Math.max(t[0],t[2],t[4])-mnx)/cell);
+      var y0=Math.floor((Math.min(t[1],t[3],t[5])-mny)/cell),y1=Math.floor((Math.max(t[1],t[3],t[5])-mny)/cell);
+      for(var cx=x0;cx<=x1;cx++)for(var cy=y0;cy<=y1;cy++){var k=gk(cx,cy);if(!grid.has(k))grid.set(k,[]);grid.get(k).push(f)}
+    });
+    var seen=new Set();
+    grid.forEach(function(list){
+      for(var i=0;i<list.length;i++)for(var j=i+1;j<list.length;j++){
+        var f=list[i],g=list[j];if(f===g)continue;
+        var pk=f<g?f+'_'+g:g+'_'+f;if(seen.has(pk))continue;seen.add(pk);
+        if(shareVert(f,g))continue;
+        var tf=tri(f),tg=tri(g);
+        var minA=Math.min(tArea(tf),tArea(tg));if(!(minA>0))continue;
+        var ov=uvClipArea(tf,tg);
+        if(ov>1e-10&&ov>0.01*minA){res.pairs++;res.faces.add(f);res.faces.add(g);res.islands.add(ii);res.pairFaces.push([f,g])}
+      }
+    });
+  });
+  return res;
+}
+function uvUpdateOverlapUI(){
+  var box=$('uvOverlapWarn'),txt=$('uvOverlapText'),o=uv.overlap;
+  if(!box)return;
+  if(!o||!o.pairs){box.hidden=true;return}
+  box.hidden=false;
+  if(txt)txt.textContent=o.pairs.toLocaleString()+' overlapping triangle pair(s) across '+o.islands.size+' island(s) — the island folds over itself when flattened, so a texture would smear there. The overlapping triangles are filled red in the UV view above.';
+}
+function uvCheckOverlaps(){
+  uv.overlap=uvDetectOverlaps();
+  uvUpdateOverlapUI();
+  if(uv.overlap.pairs){
+    var info=$('uvInfo');
+    if(info&&!/overlap/i.test(info.textContent))info.textContent+=' Warning: overlapping UVs detected — see the red highlight and the warning below the UV view.';
+    uvDraw();
+  }
+  return uv.overlap;
+}
+function uvSeamAroundFace(f){
+  var w=toIndexed(1e-5),idx=w.idx;
+  if(f*3+2>=idx.length)return 0;
+  var t=[idx[f*3],idx[f*3+1],idx[f*3+2]],added=0;
+  for(var e=0;e<3;e++){var a=t[e],b=t[(e+1)%3],k=a<b?a+'_'+b:b+'_'+a;if(!uv.seams.has(k)){uv.seams.add(k);added++}}
+  return added;
+}
+function uvAssistSeams(){
+  if(!uv.data){statusSel('Unwrap first — then the assist can split an overlapping island');return}
+  if(uv.proj!=='seam'){
+    /* Projection layouts have no seams to split with — switch to the
+       seam pipeline (auto-marked creases) and assist from there. */
+    uvAutoSeams();uvSeamUnwrap();
+  }
+  var start=uvDetectOverlaps();
+  if(!start.pairs){uv.overlap=start;uvUpdateOverlapUI();statusSel('No overlapping UVs — nothing for the assist to split');return}
+  var addedTotal=0,passes=0,cur=start,prevPairs=start.pairs,stale=0;
+  while(cur.pairs>0&&passes<10){
+    /* Seam around the worst few folded faces (up to 6 per pass), then
+       re-unwrap once — each isolated face becomes its own island and
+       its overlaps disappear with it. */
+    var counts=new Map();
+    cur.pairFaces.forEach(function(pr){counts.set(pr[0],(counts.get(pr[0])||0)+1);counts.set(pr[1],(counts.get(pr[1])||0)+1)});
+    var ranked=Array.from(counts.entries()).sort(function(a,b){return b[1]-a[1]}).slice(0,6);
+    if(!ranked.length)break;
+    var addedPass=0;
+    ranked.forEach(function(en){addedPass+=uvSeamAroundFace(en[0])});
+    if(!addedPass)break;
+    addedTotal+=addedPass;passes++;
+    uvSeamUnwrap();
+    cur=uvDetectOverlaps();
+    if(cur.pairs>=prevPairs){stale++;if(stale>=2)break} /* stopped improving */
+    else stale=0;
+    prevPairs=cur.pairs;
+  }
+  uv.overlap=cur;uvUpdateOverlapUI();uvDraw();
+  var msg='Assist: added '+addedTotal+' seam edge(s) over '+passes+' pass(es) — now '+uv.islands.length+' island(s). Overlaps: '+(start.pairs)+' → '+cur.pairs+' pair(s).';
+  if(cur.pairs)msg+=' Still overlapping — run the assist again, or mark more seams by hand in the Model tab and re-unwrap.';
+  else msg+=' No overlaps remain.';
+  uvSeamInfo(msg);
+  statusSel(msg);
 }
 function uvResetSel(){uv.selIsland=(uv.selIsland===-2?-1:-2);uvDraw();var i=$('uvInfo');if(i)i.textContent=uv.selIsland===-2?'All islands selected (transforms apply per island — pick one island for scale/rotate).':'Selection cleared.'}
 (function(){
@@ -6357,8 +6644,8 @@ window.__mocapTest=function(){
    is untouched — this layer only controls how the imported model
    is presented in the viewport.
    ================================================================ */
-var impCap={root:null,geo:null,kind:null,missingNames:[],mtlLibs:[],fileName:'',animClips:[],animClipObjs:[],animNote:''};
-function resetImpCap(ext,name){impCap={root:null,geo:null,kind:ext,missingNames:[],mtlLibs:[],fileName:name,animClips:[],animClipObjs:[],animNote:''}}
+var impCap={root:null,geo:null,kind:null,missingNames:[],mtlLibs:[],fileName:'',animClips:[],animClipObjs:[],animNote:'',plyVColors:null,gltfColors:null};
+function resetImpCap(ext,name){impCap={root:null,geo:null,kind:ext,missingNames:[],mtlLibs:[],fileName:name,animClips:[],animClipObjs:[],animNote:'',plyVColors:null,gltfColors:null}}
 function scanGLTFImages(buf,ext){
   var names=[];
   try{
@@ -6414,7 +6701,7 @@ function sanitizeGLTFBuffer(buf,ext){
     return new TextEncoder().encode(JSON.stringify(json2)).buffer;
   }catch(e){return null}
 }
-var impDisplay={parsedRef:null,texGroup:null,rawBox:null,localMatrix:null,mode:'flat',orient:'none',orientAuto:false,texMsg:'',flatMat:null,found:0,missing:[],colored:0};
+var impDisplay={parsedRef:null,texGroup:null,rawBox:null,localMatrix:null,mode:'flat',orient:'none',orientAuto:false,texMsg:'',flatMat:null,found:0,missing:[],colored:0,detected:null};
 var impWireMat=null;
 var IMP_ORIENT_CYCLE=['none','x-90','x+90','z+90','z-90','x180'];
 function impOrientLabel(kind){return {'none':'as loaded','x-90':'rotated -90° about X','x+90':'rotated +90° about X','z+90':'rotated +90° about Z','z-90':'rotated -90° about Z','x180':'flipped 180° about X'}[kind]||kind}
@@ -6455,7 +6742,32 @@ function impHeightProfile(){
   });
   if(!(tot>0))return null;
   var pk=0;for(var i=1;i<12;i++)if(bands[i]>bands[pk])pk=i;
-  return {peakFrac:(pk+0.5)/12};
+  var bot=0,top=0;for(var j=0;j<12;j++){if(j<4)bot+=bands[j];if(j>=8)top+=bands[j]}
+  return {peakFrac:(pk+0.5)/12,bottomShare:bot/tot,topShare:top/tot};
+}
+/* Head-end detection — the second check for the upside-down call.
+   The volume centroid (already used for standing) sits toward the
+   heavy end of the model: legs + torso outweigh the head, so the
+   centroid is pulled AWAY from the head end. Three signals vote on
+   whether the heavy/wide body end is at the bottom with the light
+   head end underneath it (upside-down): (1) centroid below mid-height,
+   (2) widest cross-section band in the bottom half, (3) more surface
+   area in the bottom third than the top third. Upside-down needs the
+   tall-shape gate plus at least two votes, so a standing figure
+   (centroid and widest band up high) never trips it. */
+function impHeadEndCheck(){
+  if(!importedSTL||!importedSTL.dims)return null;
+  var cen=impVolumeCentroid();if(!cen)return null;
+  var d=importedSTL.dims,dy=d.h||1;
+  var hFrac=(cen.y-importedSTL.min[2])/dy;
+  var prof=impHeightProfile();
+  var peak=prof?prof.peakFrac:null;
+  var votes=0;
+  if(hFrac<0.50)votes++;
+  if(peak!=null&&peak<0.45)votes++;
+  if(prof&&prof.bottomShare>prof.topShare*1.15)votes++;
+  var tall=dy>d.w*1.25&&dy>d.d*1.25;
+  return {hFrac:hFrac,peakFrac:peak,bottomShare:prof?prof.bottomShare:null,topShare:prof?prof.topShare:null,votes:votes,tall:tall,upsideDown:!!(tall&&votes>=2),headEnd:hFrac>=0.5?'low (head up)':'high (head down)'};
 }
 function detectImpOrient(dims,manual){
   var dx=dims.w,dy=dims.h,dz=dims.d;
@@ -6464,18 +6776,11 @@ function detectImpOrient(dims,manual){
   var ctrX=(importedSTL.min[0]+importedSTL.max[0])/2;
   var ctrZ=-(importedSTL.min[1]+importedSTL.max[1])/2;
   var hFrac=cen?(cen.y-importedSTL.min[2])/(dy||1):0.5;
-  /* Upside-down but otherwise upright: the height is already the
-     vertical axis and the model is much taller than it is wide or deep
-     (so a standing quadruped, whose mass also rides low or high, is
-     never mistaken for one), but its mass centroid sits in the bottom
-     half and its widest cross-section band is down low too — the heavy
-     body is at the bottom and the head is underneath it. */
+  /* Upside-down but otherwise upright: decided by the head-end
+     second check (centroid + widest band + end shares voting). */
   function upsideDown(){
-    if(!cen)return false;
-    if(!(dy>dx*1.25&&dy>dz*1.25))return false;
-    if(hFrac>=0.50)return false;
-    var prof=impHeightProfile();
-    return !!(prof&&prof.peakFrac<0.45);
+    var he=impHeadEndCheck();
+    return !!(he&&he.upsideDown);
   }
   /* Height along display Z (lying on its back/front, or a Z-up file):
      the heavy end is the base. Fallback is +Z up, which is the correct
@@ -6497,13 +6802,31 @@ function detectImpOrient(dims,manual){
     if(upsideDown())return 'x180';
     return 'none';
   }
+  /* Auto path: record what was detected (for the import panel's
+     "Detected:" line) before returning the orientation to apply. */
+  function fin(r){impDisplay.detected=impMakeDetectReport(r);return r}
   /* Quadruped guard: a standing four-legged model's mass rides high on
      its legs (body up top, thin legs below) — never rotate those. */
-  if(hFrac>0.58)return 'none';
-  if(dz>=dx&&dz>dy*1.6)return pickZ();
-  if(dx>dz&&dx>dy*1.4)return pickX();
-  if(upsideDown())return 'x180';
-  return 'none';
+  if(hFrac>0.58)return fin('none');
+  if(dz>=dx&&dz>dy*1.6)return fin(pickZ());
+  if(dx>dz&&dx>dy*1.4)return fin(pickX());
+  if(upsideDown())return fin('x180');
+  return fin('none');
+}
+/* Plain-language record of the auto-detect decision, shown in the
+   import panel so the user can see (and override) what it decided. */
+function impMakeDetectReport(orient){
+  var he=null;try{he=impHeadEndCheck()}catch(e){}
+  var map={
+    'none':{key:'upright',text:'upright'},
+    'x-90':{key:'lying-flat',text:'lying on its back or front (height along depth)'},
+    'x+90':{key:'lying-flat',text:'lying on its back or front (height along depth)'},
+    'z+90':{key:'lying-side',text:'lying on side'},
+    'z-90':{key:'lying-side',text:'lying on side'},
+    'x180':{key:'upside-down',text:'upside-down'}
+  };
+  var m=map[orient]||map['none'];
+  return {key:m.key,text:m.text,orient:orient,hFrac:he?he.hFrac:null,peakFrac:he?he.peakFrac:null,votes:he?he.votes:null};
 }
 function inspectImpTextures(root){
   var found=0,missing=[],colored=0;
@@ -6529,7 +6852,7 @@ function impTextureReport(kind){
     var ref=impDisplay.parsedRef,ci=ref&&ref.colorInfo;
     if(ref&&ref.colors&&ci&&ci.colored>0){
       var src=ci.resourceKinds.length?ci.resourceKinds.join(' + '):'color data';
-      var msg='Colors: showing the colors stored in this 3MF — '+ci.colored.toLocaleString()+' of '+ci.total.toLocaleString()+' triangles carry color from '+src+(ci.vertexColored?' ('+ci.vertexColored.toLocaleString()+' of them from per-vertex colors, averaged per face)':'')+'.';
+      var msg='Colors: showing the colors stored in this 3MF — '+ci.colored.toLocaleString()+' of '+ci.total.toLocaleString()+' triangles carry color from '+src+(ci.vertexColored?' ('+ci.vertexColored.toLocaleString()+' of them per-vertex — preserved per-vertex in the viewport and in GLB / 3MF export, not averaged)':'')+'.';
       if(ci.colored<ci.total)msg+=' The other '+(ci.total-ci.colored).toLocaleString()+' triangles have no color data in the file and show in the default grey.';
       return msg;
     }
@@ -6563,7 +6886,7 @@ function teardownImportDisplay(){
     });
     if(typeof scene!=='undefined'&&scene)scene.remove(impDisplay.texGroup);
   }
-  impDisplay.texGroup=null;impDisplay.rawBox=null;impDisplay.localMatrix=null;impDisplay.parsedRef=null;impDisplay.flatMat=null;impDisplay.orient='none';impDisplay.orientAuto=false;impDisplay.texMsg='';impDisplay.found=0;impDisplay.missing=[];impDisplay.colored=0;
+  impDisplay.texGroup=null;impDisplay.rawBox=null;impDisplay.localMatrix=null;impDisplay.parsedRef=null;impDisplay.flatMat=null;impDisplay.orient='none';impDisplay.orientAuto=false;impDisplay.texMsg='';impDisplay.found=0;impDisplay.missing=[];impDisplay.colored=0;impDisplay.detected=null;
 }
 function setupImportDisplay(parsed){
   teardownImportDisplay();
@@ -6690,14 +7013,35 @@ function impStandUpright(){
   showImportedMesh(); fitToImported(); updateImpStatusUI();
   statusSel(impDisplay.orient==='none'?'Already upright — settled back onto the ground and re-framed':'Stood upright: '+impOrientLabel(impDisplay.orient)+', settled onto the ground. Press Stand upright again to try the next orientation.');
 }
+/* Which color mode the current import is in — stated plainly so the
+   user knows whether colors are per-vertex or per-face, and where
+   each survives. */
+function impColorReport(){
+  if(!importedSTL)return '';
+  var hasV=!!(importedSTL.vcolors&&importedSTL.vcolors.length===importedSTL.tris.length);
+  var hasF=!!(importedSTL.colors&&importedSTL.colors.some(function(c){return c!=null}));
+  if(hasV&&importedSTL.colorMode==='per-vertex')return 'Colors: per-vertex — preserved per-vertex in the viewport and on export to GLB (COLOR_0) and 3MF (color group). STL and OBJ cannot carry color at all. Editor splits and pieces fall back to per-face colors.';
+  if(hasF)return 'Colors: per-face — one color per triangle, exported per-face in GLB and 3MF. STL and OBJ cannot carry color at all. (This file has no per-vertex colors to preserve.)';
+  if(hasV)return 'Colors: per-vertex data present — exported per-vertex in GLB and 3MF.';
+  return 'Colors: this file carries no color data — nothing to preserve.';
+}
 function updateImpStatusUI(){
   var omsg='';
   if(importedSTL){
-    if(impDisplay.orient==='none')omsg='Orientation: as loaded — its longest axis already points up, settled on the ground with its lowest point at the ground plane.';
+    var det=impDisplay.detected;
+    if(det){
+      if(det.orient==='none')omsg='Detected: upright — left as loaded, settled on the ground with its lowest point at the ground plane.';
+      else if(det.key==='upside-down')omsg='Detected: upside-down — flipped upright automatically ('+impOrientLabel(det.orient)+'). Second check: volume centroid at '+((det.hFrac||0)*100).toFixed(0)+'% of height, widest band at '+((det.peakFrac||0)*100).toFixed(0)+'% — the heavy end was at the bottom, so the head end was underneath.';
+      else omsg='Detected: '+det.text+' — stood upright automatically ('+impOrientLabel(det.orient)+'), lowest point settled on the ground.';
+      if(!impDisplay.orientAuto&&impDisplay.orient!==det.orient)omsg+=' You overrode it with Stand upright: now '+impOrientLabel(impDisplay.orient)+'.';
+      else if(det.orient!=='none')omsg+=' If it still looks wrong, Stand upright cycles through the other orientations.';
+      omsg+=' Exports keep the file\u2019s original axes.';
+    }else if(impDisplay.orient==='none')omsg='Orientation: as loaded — its longest axis already points up, settled on the ground with its lowest point at the ground plane.';
     else omsg='Orientation: stood upright'+(impDisplay.orientAuto?' automatically':'')+' — '+impOrientLabel(impDisplay.orient)+', lowest point settled on the ground. If it still looks wrong, Stand upright cycles through the other orientations. Exports keep the file\u2019s original axes.';
   }
   document.querySelectorAll('.imp-tex-status').forEach(function(e){e.textContent=importedSTL?impDisplay.texMsg:''});
   document.querySelectorAll('.imp-orient-status').forEach(function(e){e.textContent=omsg});
+  document.querySelectorAll('.imp-color-status').forEach(function(e){e.textContent=importedSTL?impColorReport():''});
   document.querySelectorAll('.imp-view-seg button').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-vmode')===impDisplay.mode)});
 }
 /* ---------- fit to view ---------- */
@@ -6745,7 +7089,7 @@ function fitToView(){
 })();
 window.__impTest={
   state:function(){
-    var out={mode:impDisplay.mode,orient:impDisplay.orient,orientAuto:impDisplay.orientAuto,hasTexGroup:!!impDisplay.texGroup,found:impDisplay.found,missing:impDisplay.missing.length,texMsg:impDisplay.texMsg,meshVisible:importedMesh?importedMesh.visible:null,texVisible:impDisplay.texGroup?impDisplay.texGroup.visible:null,coloredTris:(importedSTL&&importedSTL.colors)?importedSTL.colors.filter(function(c){return c!=null}).length:0,hasColorAttr:!!(importedMesh&&importedMesh.geometry&&importedMesh.geometry.attributes&&importedMesh.geometry.attributes.color),fbxClips:(typeof impCap!=='undefined'&&impCap.animClips)?impCap.animClips.length:0};
+    var out={mode:impDisplay.mode,orient:impDisplay.orient,orientAuto:impDisplay.orientAuto,detected:impDisplay.detected?impDisplay.detected.key:null,detectedText:impDisplay.detected?impDisplay.detected.text:null,colorMode:(importedSTL&&importedSTL.colorMode)||null,hasVColors:!!(importedSTL&&importedSTL.vcolors&&importedSTL.vcolors.length===(importedSTL?importedSTL.tris.length:-1)),colorReport:(typeof impColorReport==='function'&&importedSTL)?impColorReport():'',hasTexGroup:!!impDisplay.texGroup,found:impDisplay.found,missing:impDisplay.missing.length,texMsg:impDisplay.texMsg,meshVisible:importedMesh?importedMesh.visible:null,texVisible:impDisplay.texGroup?impDisplay.texGroup.visible:null,coloredTris:(importedSTL&&importedSTL.colors)?importedSTL.colors.filter(function(c){return c!=null}).length:0,hasColorAttr:!!(importedMesh&&importedMesh.geometry&&importedMesh.geometry.attributes&&importedMesh.geometry.attributes.color),fbxClips:(typeof impCap!=='undefined'&&impCap.animClips)?impCap.animClips.length:0};
     if(impDisplay.texGroup&&typeof THREE!=='undefined'){
       var b=new THREE.Box3().setFromObject(impDisplay.texGroup),s=b.getSize(new THREE.Vector3());
       out.texBoxMinY=+b.min.y.toFixed(3); out.texSize=[+s.x.toFixed(2),+s.y.toFixed(2),+s.z.toFixed(2)];
@@ -6771,22 +7115,39 @@ if(window.__studioTest)window.__studioTest.impView=function(){return window.__im
    option the scene background and fog are dropped for that one
    render, so the PNG keeps a real alpha channel.
    ================================================================ */
-function snapshotRender(W,H,transparent){
+/* Anti-aliasing: the live view renders to the default framebuffer with
+   MSAA (antialias:true), but an off-screen WebGLRenderTarget in this
+   three.js build (r128) has no MSAA resolve — a 1× snapshot used to come
+   out visibly more jagged than the screen. Fix: render the snapshot
+   SUPERSAMPLED at 2× the requested size (and ask the target for MSAA
+   samples where the build supports it), then downscale with
+   high-quality smoothing. Edges land on the same intermediate tones
+   the live view shows. opts.ss overrides the factor (the AA test hook
+   uses ss:1 to measure the difference). */
+function snapshotRender(W,H,transparent,opts){
   if(typeof THREE==='undefined'||typeof renderer==='undefined'||!renderer||typeof scene==='undefined'||!scene||typeof camera==='undefined'||!camera)return null;
-  var rt=new THREE.WebGLRenderTarget(W,H);
+  var ss=(opts&&opts.ss)?opts.ss:2;
+  var RW=Math.max(64,Math.min(8192,Math.round(W*ss))),RH=Math.max(64,Math.min(8192,Math.round(H*ss)));
+  var rt=new THREE.WebGLRenderTarget(RW,RH);
+  try{if('samples' in rt)rt.samples=4}catch(e){}
   var prevAspect=camera.aspect,prevBg=scene.background,prevFog=scene.fog,prevTarget=null,prevClear=null,prevAlpha=1;
   try{prevTarget=renderer.getRenderTarget();prevClear=renderer.getClearColor().clone();prevAlpha=renderer.getClearAlpha()}catch(e){}
   try{
-    camera.aspect=W/H;camera.updateProjectionMatrix();
+    camera.aspect=RW/RH;camera.updateProjectionMatrix();
     if(transparent){scene.background=null;scene.fog=null;renderer.setClearColor(0x000000,0)}
     renderer.setRenderTarget(rt);
     renderer.render(scene,camera);
-    var buf=new Uint8Array(W*H*4);
-    renderer.readRenderTargetPixels(rt,0,0,W,H,buf);
+    var buf=new Uint8Array(RW*RH*4);
+    renderer.readRenderTargetPixels(rt,0,0,RW,RH,buf);
+    var big=document.createElement('canvas');big.width=RW;big.height=RH;
+    var bctx=big.getContext('2d');var img=bctx.createImageData(RW,RH);var row=RW*4;
+    for(var y=0;y<RH;y++)img.data.set(buf.subarray((RH-1-y)*row,(RH-y)*row),y*row);
+    bctx.putImageData(img,0,0);
+    if(RW===W&&RH===H)return big;
     var cv=document.createElement('canvas');cv.width=W;cv.height=H;
-    var ctx=cv.getContext('2d');var img=ctx.createImageData(W,H);var row=W*4;
-    for(var y=0;y<H;y++)img.data.set(buf.subarray((H-1-y)*row,(H-y)*row),y*row);
-    ctx.putImageData(img,0,0);
+    var ctx=cv.getContext('2d');ctx.imageSmoothingEnabled=true;
+    try{ctx.imageSmoothingQuality='high'}catch(e){}
+    ctx.drawImage(big,0,0,W,H);
     return cv;
   }catch(e){return null}
   finally{
@@ -6814,7 +7175,7 @@ function snapshotExport(){
     var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='skellersheller-snapshot-'+W+'x'+H+'.png';a.click();
     setTimeout(function(){URL.revokeObjectURL(a.href)},3000);
   },'image/png');
-  statusSel('Snapshot exported: '+W+'×'+H+' PNG'+(transp?' with a transparent background':''));
+  statusSel('Snapshot exported: '+W+'×'+H+' PNG, rendered supersampled 2× for anti-aliased edges'+(transp?' with a transparent background':''));
   return {w:W,h:H,transparent:transp};
 }
 /* ---------- FBX animation clips ----------
@@ -6928,7 +7289,64 @@ window.__snapTest={
     for(var i=3;i<d.length;i+=16){if(d[i]>10)op++;else tr++}
     return {w:cv.width,h:cv.height,opaqueSamples:op,transparentSamples:tr};
   },
-  exportPNG:function(){return snapshotExport()}
+  exportPNG:function(){return snapshotExport()},
+  /* Edge-smoothness comparison, measured on the silhouette: render
+     with a transparent background and count pixels whose alpha is
+     PARTIAL (8 < a < 247). Without anti-aliasing the silhouette is
+     binary — essentially no partial-alpha pixels. Supersampling +
+     downscale blends the edge, producing many. (A luminance-step
+     count does not work here: smooth shading fills the frame with
+     intermediate steps either way.) */
+  aaCompare:function(w,h){
+    w=w||320;h=h||240;
+    function partialAlpha(cv){
+      if(!cv)return -1;
+      var ctx=cv.getContext('2d'),d=ctx.getImageData(0,0,cv.width,cv.height).data,partial=0,edge=0;
+      for(var i=3;i<d.length;i+=4){if(d[i]>8&&d[i]<247)partial++;if(d[i]>8)edge++}
+      return {partial:partial,opaqueish:edge};
+    }
+    var noAA=partialAlpha(snapshotRender(w,h,true,{ss:1}));
+    var withAA=partialAlpha(snapshotRender(w,h,true,{ss:2}));
+    if(noAA===-1||withAA===-1)return {ok:false,noAA:noAA,withAA:withAA};
+    return {ok:withAA.partial>Math.max(24,noAA.partial*2),noAA:noAA,withAA:withAA};
+  }
+};
+window.__colorTest={
+  /* Sync GLB round-trip: build 2 triangles with distinct per-corner
+     colors, export with glbBytesV, read the COLOR_0 accessor straight
+     back out of the GLB binary and compare. */
+  glbRoundTrip:function(){
+    var tris=[[[0,0,0],[10,0,0],[0,10,0]],[[20,0,0],[30,0,0],[20,10,0]]];
+    var vc=[[0xff0000,0x00ff00,0x0000ff],[0x102030,0x405060,0x708090]];
+    var fc=[avgHexTri(vc[0]),avgHexTri(vc[1])];
+    var bytes=glbBytesV(tris,vc,fc);
+    var dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+    var jlen=dv.getUint32(12,true);
+    var json=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes.buffer,bytes.byteOffset+20,jlen)));
+    var prim=json.meshes[0].primitives[0];
+    if(!prim.attributes||prim.attributes.COLOR_0==null)return {ok:false,why:'no COLOR_0 attribute'};
+    var acc=json.accessors[prim.attributes.COLOR_0],bv=json.bufferViews[acc.bufferView];
+    var binOff=12+8+jlen+8+bv.byteOffset;
+    var got=[];
+    for(var i=0;i<acc.count;i++){var r=dv.getFloat32(bytes.byteOffset+binOff+i*12,true),g=dv.getFloat32(bytes.byteOffset+binOff+i*12+4,true),b=dv.getFloat32(bytes.byteOffset+binOff+i*12+8,true);got.push(rgb01ToHex(r,g,b))}
+    var want=[vc[0][0],vc[0][1],vc[0][2],vc[1][0],vc[1][1],vc[1][2]];
+    var ok=got.length===want.length&&got.every(function(c,i){return c===want[i]});
+    return {ok:ok,got:got,want:want};
+  },
+  /* Async 3MF round-trip: mfBytesV → parse3MFBuffer must return the
+     same per-vertex triples, with per-face colors as their averages. */
+  mfRoundTrip:function(){
+    var tris=[[[0,0,0],[10,0,0],[0,10,0]],[[20,0,0],[30,0,0],[20,10,0]]];
+    var vc=[[0xff0000,0x00ff00,0x0000ff],[0x102030,0x405060,0x708090]];
+    var fc=[avgHexTri(vc[0]),avgHexTri(vc[1])];
+    return mfBytesV(tris,vc,fc).then(function(bytes){
+      return parse3MFBuffer(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)).then(function(r){
+        var okV=!!(r.vcolors&&r.vcolors.length===2&&r.vcolors.every(function(t,i){return t&&t.every(function(c,k){return c===vc[i][k]})}));
+        var okF=!!(r.colors&&r.colors.length===2&&r.colors[0]===fc[0]&&r.colors[1]===fc[1]);
+        return {ok:okV&&okF,vertexOk:okV,faceOk:okF,vertexColored:r.info?r.info.vertexColored:-1,gotV:r.vcolors,gotF:r.colors};
+      });
+    });
+  }
 };
 window.__fbxAnimTest={
   state:function(){return {clips:(typeof impCap!=='undefined'?impCap.animClips:[]),idx:fbxAnim.idx,playing:fbxAnim.playing,applied:fbxAnim.applied,hasMixer:!!fbxAnim.mixer}},
@@ -6948,6 +7366,71 @@ if(window.__studioTest){
   };
   window.__studioTest.fbxAnim=function(){return window.__fbxAnimTest.state()};
   window.__studioTest.snapshot=function(){return window.__snapTest.render(320,240,true)};
+  window.__studioTest.snapshotAA=function(){return window.__snapTest.aaCompare(320,240)};
+  window.__studioTest.vertexColorGLB=function(){return window.__colorTest.glbRoundTrip()};
+  window.__studioTest.vertexColor3MF=function(){return window.__colorTest.mfRoundTrip()};
+  /* Overlap: (1) the detector must flag two synthetic overlapping
+     triangles in one island; (2) a real curved mesh (sphere merged in,
+     no seams) unwrapped as one island must show overlaps, and the
+     assist must add seams, split it into more islands, and reduce the
+     overlapping-pair count. */
+  window.__studioTest.uvOverlap=function(){
+    var savedData=uv.data,savedIslands=uv.islands,savedVerts=uv.faceVerts;
+    uv.data=new Float32Array([0.1,0.1,0.5,0.1,0.1,0.5, 0.2,0.2,0.6,0.2,0.2,0.6]);
+    uv.islands=[[0,1]];uv.faceVerts=null;
+    var synth=uvDetectOverlaps();
+    uv.data=savedData;uv.islands=savedIslands;uv.faceVerts=savedVerts;
+    if(!testEnsureTarget())return {ok:false,synthPairs:synth.pairs};
+    prim.type='sphere';prim.size=0.8;prim.height=0.8;prim.segs=24;primAdd('merge');
+    uv.seams.clear();
+    uvSeamUnwrap();
+    var before=uvDetectOverlaps(),islandsBefore=uv.islands.length,seamsBefore=uv.seams.size;
+    uvAssistSeams();
+    var after=uvDetectOverlaps();
+    var split=uv.islands.length>islandsBefore&&uv.seams.size>seamsBefore;
+    var reduced=after.pairs<before.pairs;
+    return {ok:synth.pairs>=1&&before.pairs>0&&split&&reduced,synthPairs:synth.pairs,beforePairs:before.pairs,afterPairs:after.pairs,islandsBefore:islandsBefore,islandsAfter:uv.islands.length,seamsBefore:seamsBefore,seamsAfter:uv.seams.size,warnShown:!!(($('uvOverlapWarn')||{}).hidden===false||after.pairs===0)};
+  };
+  /* Orientation: synthetic STL-space figures — a standing figure must
+     detect 'none' (reported upright) and the same figure flipped
+     head-down must be caught by the centroid head-end check and
+     reported upside-down with an x180 flip. State is restored after. */
+  window.__studioTest.orientDetect=function(){
+    function box(tris,cx,cy,cz,sx,sy,sz){
+      var x0=cx-sx/2,x1=cx+sx/2,y0=cy-sy/2,y1=cy+sy/2,z0=cz-sz/2,z1=cz+sz/2;
+      var v=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]];
+      var f=[[0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,1,5],[0,5,4],[1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,0,4],[3,4,7]];
+      f.forEach(function(q){tris.push([v[q[0]],v[q[1]],v[q[2]]])});
+    }
+    function figure(flip){
+      var tris=[];
+      var zz=function(z){return flip?3-z:z};
+      box(tris,-0.18,0,zz(0.6),0.25,0.24,1.2);box(tris,0.18,0,zz(0.6),0.25,0.24,1.2);
+      box(tris,0,0,zz(1.8),0.9,0.36,1.2);
+      box(tris,0,0,zz(2.7),0.32,0.32,0.6);
+      var mn=[1e30,1e30,1e30],mx=[-1e30,-1e30,-1e30];
+      tris.forEach(function(tr){tr.forEach(function(v){for(var a=0;a<3;a++){mn[a]=Math.min(mn[a],v[a]);mx[a]=Math.max(mx[a],v[a])}})});
+      return {name:'synthetic',format:'test',fmtLabel:'test',tris:tris,min:mn,max:mx,dims:{w:mx[0]-mn[0],d:mx[1]-mn[1],h:mx[2]-mn[2]}};
+    }
+    var savedImp=importedSTL,savedRef=impDisplay.parsedRef,savedDet=impDisplay.detected,savedOrient=impDisplay.orient;
+    try{
+      var up=figure(false);importedSTL=up;impDisplay.parsedRef=up;
+      var heUp=impHeadEndCheck();
+      var rUp=detectImpOrient(up.dims,false);
+      var detUp=impDisplay.detected?impDisplay.detected.key:null;
+      var dn=figure(true);importedSTL=dn;impDisplay.parsedRef=dn;
+      var heDn=impHeadEndCheck();
+      var rDn=detectImpOrient(dn.dims,false);
+      var detDn=impDisplay.detected?impDisplay.detected.key:null;
+      var el=document.querySelector('.imp-orient-status');
+      updateImpStatusUI();
+      var shown=el?el.textContent:'';
+      return {ok:rUp==='none'&&detUp==='upright'&&rDn==='x180'&&detDn==='upside-down'&&/Detected: upside-down/.test(shown),upright:rUp,uprightKey:detUp,down:rDn,downKey:detDn,headUp:heUp?{hFrac:+heUp.hFrac.toFixed(2),votes:heUp.votes,upsideDown:heUp.upsideDown}:null,headDown:heDn?{hFrac:+heDn.hFrac.toFixed(2),votes:heDn.votes,upsideDown:heDn.upsideDown}:null,shown:shown.slice(0,60)};
+    }finally{
+      importedSTL=savedImp;impDisplay.parsedRef=savedRef;impDisplay.detected=savedDet;impDisplay.orient=savedOrient;
+      if(typeof updateImpStatusUI==='function')updateImpStatusUI();
+    }
+  };
 }
 </script>
 </body>
